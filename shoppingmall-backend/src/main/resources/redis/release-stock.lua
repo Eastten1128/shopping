@@ -2,7 +2,8 @@
 -- KEYS[2...]: 반환할 상품의 재고 키
 --
 -- ARGV[1]: Java에서 읽은 예약 items
--- ARGV[2...]: 각 상품에 반환할 수량
+-- ARGV[2]: FAILED 또는 ROLLBACK
+-- ARGV[3...]: 각 상품에 반환할 수량
 --
 --  1: 해제 성공
 --  0: 이미 해제됨
@@ -19,7 +20,7 @@
    재고 반환과 상태 변경을 함께 실행: 같은 결제의 해제 요청이 겹쳐도 한 번만 반환한다.
 ]]
 
-if #KEYS < 2 or #KEYS ~= #ARGV then
+if #KEYS < 2 or #KEYS + 1 ~= #ARGV then
     return -5
 end
 
@@ -49,8 +50,8 @@ if status == 'RELEASED' then
     return 0
 end
 
--- ACTIVE 예약만 해제
-if status ~= 'ACTIVE' then
+-- DB 실패가 확정된 경우에만 CONFIRMING 예약도 반환한다.
+if status ~= 'ACTIVE' and not (status == 'CONFIRMING' and ARGV[2] == 'FAILED') then
     return -4
 end
 
@@ -60,7 +61,7 @@ local itemParts = {}
 -- 모든 상품 검증
 for i = 2, #KEYS do
     local stockKey = KEYS[i]
-    local quantityText = ARGV[i]
+    local quantityText = ARGV[i + 1]
     local quantity = tonumber(quantityText)
 
     -- 같은 상품 키가 두번 전달되는 것을 방지
@@ -109,7 +110,7 @@ end
 
 -- 전체 검증 후 재고 반환
 for i = 2, #KEYS do
-    redis.call('INCRBY', KEYS[i], ARGV[i])
+    redis.call('INCRBY', KEYS[i], ARGV[i + 1])
 end
 
 redis.call('HSET', reservationKey, 'status', 'RELEASED')

@@ -213,7 +213,7 @@ public class PaymentFlowIntegrationTest {
 
     @Test
     @DisplayName("두 번째 상품의 DB 재고 부족 시 첫 번째 상품 차감도 롤백된다")
-    void confirm_insufficientDbStockRollsBackAllChanges() {
+    void confirm_insufficientDbStockFailsAndReleasesReservation() {
         PaymentResponse created = createReservedPayment();
         // Redis와 DB 불일치를 테스트에서만 주입한다. 변경값 1을 먼저 커밋한다.
         tx.executeWithoutResult(status -> jdbc.update(
@@ -221,14 +221,14 @@ public class PaymentFlowIntegrationTest {
                 1, fixture.productBId()));
 
         assertThatThrownBy(() ->
-                paymentService.confirmPayment(fixture.buyerId(), created.getPayId()))
+                paymentFacade.confirmPayment(fixture.buyerId(), created.getPayId()))
                 .isInstanceOf(OutOfStockException.class);
 
         assertDbStocks(10, 1);
-        assertPaymentStatus(created.getPayId(), PaymentStatus.READY);
-        assertOrderStatus(OrderStatus.ORDERED);
-        assertRedisStocks("8", "2");
-        assertReservation(created.getPayId(), "CONFIRMING");
+        assertPaymentStatus(created.getPayId(), PaymentStatus.FAILED);
+        assertOrderStatus(OrderStatus.FAILED);
+        assertRedisStocks("10", "5");
+        assertReservation(created.getPayId(), "RELEASED");
     }
 
     @Test
@@ -295,6 +295,19 @@ public class PaymentFlowIntegrationTest {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    void failedPaymentReturnsReservedStockOnlyOnce() {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.failPayment(fixture.buyerId(), payId);
+        paymentFacade.failPayment(fixture.buyerId(), payId);
+
+        assertDbStocks(10, 5);
+        assertRedisStocks("10", "5");
+        assertPaymentStatus(payId, PaymentStatus.FAILED);
+        assertOrderStatus(OrderStatus.FAILED);
+        assertReservation(payId, "RELEASED");
     }
 
     private PaymentResponse createReservedPayment() {

@@ -6,7 +6,9 @@ import { getMyOrder } from '../api/orderApi';
 import OrderProductsTable from '../components/OrderProductsTable';
 import type { OrderResponse } from '../types/order';
 
-function OrderDetail({ orderId }: { orderId: number }) {
+import PaymentForm from '../components/PaymentForm';
+
+function OrderDetail({ orderId, payment }: { orderId: number; payment: boolean }) {
     const [order, setOrder] = useState<OrderResponse | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [errorMessage, setErrorMessage] = useState('');
@@ -33,6 +35,8 @@ function OrderDetail({ orderId }: { orderId: number }) {
     if (errorMessage) return <div><p role="alert">{errorMessage}</p><Link to="/orders">내 주문 내역</Link></div>;
     if (!order) return <p>주문 정보가 없습니다.</p>;
 
+    if (payment && order.orderStatus === 'ORDERED') return <PaymentForm order={order} />;
+
     return (
         <div>
             <h1>주문 상세</h1>
@@ -41,16 +45,17 @@ function OrderDetail({ orderId }: { orderId: number }) {
             <p>주문 상태: {order.orderStatus}</p>
             <OrderProductsTable items={order.orderProducts} />
             <h2>총 가격: {order.totalOrderPrice.toLocaleString()}원</h2>
+            {order.orderStatus === 'ORDERED' && <p><Link to={`/orders/${orderId}/payment`}>결제</Link></p>}
             <Link to="/orders">내 주문 내역</Link>
         </div>
     );
 }
 
-function OrderDetailPage() {
+function OrderDetailPage({ payment = false }: { payment?: boolean }) {
     const { orderId } = useParams<{ orderId: string }>();
     const parsedId = Number(orderId);
     if (!Number.isSafeInteger(parsedId) || parsedId < 1) return <p role="alert">주문 번호가 올바르지 않습니다.</p>;
-    return <OrderDetail key={parsedId} orderId={parsedId} />;
+    return <OrderDetail key={`${parsedId}-${payment}`} orderId={parsedId} payment={payment} />;
 }
 
 export default OrderDetailPage;

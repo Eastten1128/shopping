@@ -1,6 +1,7 @@
 package com.jdr1128.shopping.domain.payment.service;
 
 
+import com.jdr1128.shopping.domain.order.exception.OutOfStockException;
 import com.jdr1128.shopping.domain.order.repository.OrderProductRepository;
 import com.jdr1128.shopping.domain.payment.dto.PaymentRequest;
 import com.jdr1128.shopping.domain.payment.dto.PaymentResponse;
@@ -65,6 +66,23 @@ public class PaymentFacade {
         //Redis 예약
         stockReservationService.reserve(paymentId, items);
         return response;
+    }
+
+    public PaymentResponse confirmPayment(Long memberId, Long payId) {
+        try {
+            return paymentService.confirmPayment(memberId, payId);
+        } catch (OutOfStockException e) {
+            // 확정 트랜잭션이 롤백된 뒤 실패 상태를 별도로 커밋한다.
+            failPayment(memberId, payId);
+            throw e;
+        }
+    }
+
+    public PaymentResponse failPayment(Long memberId, Long payId) {
+        PaymentResponse failed = paymentService.failPayment(memberId, payId);
+        // FAILED 커밋을 확인한 뒤에만 확정 중이던 예약까지 반환한다.
+        stockReservationService.releaseFailedPayment(payId);
+        return failed;
     }
 
     //DB 롤백 시 정리 작업

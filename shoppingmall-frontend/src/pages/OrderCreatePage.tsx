@@ -54,7 +54,7 @@ function OrderCreatePage() {
         setSubmitError('');
         try {
             const order = await createOrder(request);
-            navigate(`/orders/${order.orderId}`, { replace: true });
+            navigate(`/orders/${order.orderId}/payment`, { replace: true });
         } catch (error) {
             setSubmitError(axios.isAxiosError<{ message: string }>(error)
                 ? error.response?.data.message ?? '주문을 생성하지 못했습니다.'

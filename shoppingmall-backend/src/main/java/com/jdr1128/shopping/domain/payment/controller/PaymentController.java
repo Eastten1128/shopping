@@ -69,7 +69,7 @@ public class PaymentController {
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long payId
     ){
-        PaymentResponse response = paymentService.confirmPayment(
+        PaymentResponse response = paymentFacade.confirmPayment(
                 userDetails.getMemberId(),
                 payId
         );
@@ -79,12 +79,12 @@ public class PaymentController {
     }
 
     //Payment 결제 Failed
-    @PostMapping("/api/payments/fail")
+    @PostMapping("/api/payments/{payId}/fail")
     public ResponseEntity<PaymentResponse> failPayment(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long payId
     ){
-        PaymentResponse response = paymentService.failPayment(
+        PaymentResponse response = paymentFacade.failPayment(
                 userDetails.getMemberId(),
                 payId
         );

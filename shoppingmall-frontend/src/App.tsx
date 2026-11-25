@@ -86,6 +86,7 @@ function App() {
           <Route path="/cart" element={<CartPage />} />
           <Route path="/orders/new" element={<OrderCreatePage />} />
           <Route path="/orders" element={<OrderListPage />} />
+          <Route path="/orders/:orderId/payment" element={<OrderDetailPage payment />} />
           <Route path="/orders/:orderId" element={<OrderDetailPage />} />
         </Route>
         <Route path="/login" element={<LoginPage />} />

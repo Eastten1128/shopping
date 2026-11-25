@@ -152,6 +152,14 @@ public class StockReservationService {
 
     //결제 released
     public boolean release(Long paymentId){
+        return release(paymentId, false);
+    }
+
+    boolean releaseFailedPayment(Long paymentId) {
+        return release(paymentId, true);
+    }
+
+    private boolean release(Long paymentId, boolean failedPayment) {
          if (paymentId == null || paymentId <=0){
              throw new IllegalArgumentException("잘못된 결제 ID");
          }
@@ -173,6 +181,7 @@ public class StockReservationService {
         keys.add(reservationKey);
         List<String> args = new ArrayList<>();
         args.add(itemsText);
+        args.add(failedPayment ? "FAILED" : "ROLLBACK");
 
         // itemsText 상품별로 분리
         // limit: -1 -> 잘못된 끝 구분자 검증을 위해 사용

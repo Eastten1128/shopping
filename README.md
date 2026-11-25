@@ -545,7 +545,7 @@ GET /api/seller/products?includeStopped=true
 |---|---|---|---|
 | POST | `/api/orders/{orderId}/payments` | 내 주문의 READY 결제 생성 및 Redis 재고 예약 | USER, SELLER, ADMIN |
 | POST | `/api/payments/{payId}/confirm` | 결제 확정, DB 재고 차감 및 주문 PAID 처리 | USER, SELLER, ADMIN |
-| POST | `/api/payments/fail` | 결제 실패 처리, 현재 payId 경로 매핑 수정 필요 | USER, SELLER, ADMIN |
+| POST | `/api/payments/{payId}/fail` | 결제 실패 처리 및 Redis 예약 수량 반환 | USER, SELLER, ADMIN |
 | GET | `/api/payments/{payId}` | 내 결제 정보 조회 | USER, SELLER, ADMIN |
 | PATCH | `/api/payments/{payId}/cancel` | 완료된 내 결제 취소 | USER, SELLER, ADMIN |
 
@@ -560,7 +560,9 @@ GET /api/seller/products?includeStopped=true
 
 결제 확정은 요청 본문 없이 호출합니다. 현재 응답은 `201 Created`이며 본문이 없으므로, 최종 상태는 결제 조회 API로 확인합니다.
 
-> 결제 실패 API는 컨트롤러에 `/api/payments/fail`로 선언되어 있으나 `@PathVariable Long payId`를 요구합니다. 경로에 `{payId}`가 없어 현재 정상 호출할 수 없으며, 소스의 매핑 수정이 필요합니다. 위 표에는 실제 선언된 경로를 기재했습니다.
+주문서에서 배송 정보를 제출하면 결제 페이지가 열린다. 카드번호는 16자리를 입력하고 끝 4자리만 남겨 전송한다. 결제 금액은 서버의 주문 총액을 사용한다.
+
+결제 예약에는 상품별 Redis 가용 재고 키가 미리 준비되어 있어야 한다. 확정 중 DB 재고가 부족하면 부분 차감을 롤백하고 결제와 주문을 FAILED로 기록한 뒤 Redis 예약 수량을 반환한다. 실패 처리를 다시 호출해도 같은 수량을 두 번 반환하지 않는다.
 
 ---
 
