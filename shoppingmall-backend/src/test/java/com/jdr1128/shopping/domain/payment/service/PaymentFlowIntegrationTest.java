@@ -310,6 +310,32 @@ public class PaymentFlowIntegrationTest {
         assertReservation(payId, "RELEASED");
     }
 
+    @Test
+    void firstPaymentInitializesMissingRedisStockFromDb() {
+        redisTemplate.delete(List.of(stockKey(fixture.productAId()), stockKey(fixture.productBId())));
+        PaymentResponse created = createReservedPayment();
+        paymentFacade.confirmPayment(fixture.buyerId(), created.getPayId());
+        assertCompleted(created.getPayId());
+    }
+
+    @Test
+    void missingStockWithExistingReservationRejectsAnotherOrder() {
+        createReservedPayment();
+        redisTemplate.delete(stockKey(fixture.productAId()));
+        tx.executeWithoutResult(transaction -> {
+            Order second = orderRepository.save(new Order(memberRepository.getReferenceById(fixture.buyerId()),
+                    "구매자", "010-0000-0000", "주소", "", "", 1000));
+            orderProductRepository.save(new OrderProduct(second, productRepository.getReferenceById(fixture.productAId()),
+                    "상품 A", 1, 1000));
+            assertThatThrownBy(() -> paymentFacade.createPayment(fixture.buyerId(), second.getOrderId(), request))
+                    .isInstanceOf(com.jdr1128.shopping.global.exception.BusinessException.class)
+                    .hasMessageContaining("재고 예약");
+            transaction.setRollbackOnly();
+        });
+        assertThat(redisTemplate.hasKey(stockKey(fixture.productAId()))).isFalse();
+        assertDbStocks(10, 5);
+    }
+
     private PaymentResponse createReservedPayment() {
         PaymentResponse created = paymentFacade.createPayment(
                 fixture.buyerId(), fixture.orderId(), request);

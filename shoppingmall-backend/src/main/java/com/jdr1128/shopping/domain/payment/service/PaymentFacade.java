@@ -7,6 +7,13 @@ import com.jdr1128.shopping.domain.payment.dto.PaymentRequest;
 import com.jdr1128.shopping.domain.payment.dto.PaymentResponse;
 import com.jdr1128.shopping.domain.payment.dto.ReservationItem;
 import com.jdr1128.shopping.domain.payment.repository.PaymentRepository;
+import com.jdr1128.shopping.domain.payment.entity.PaymentStatus;
+import com.jdr1128.shopping.domain.product.entity.Product;
+import com.jdr1128.shopping.domain.product.expection.ProductNotFoundException;
+import com.jdr1128.shopping.domain.product.repository.ProductRepository;
+import com.jdr1128.shopping.global.exception.BusinessException;
+import com.jdr1128.shopping.global.exception.ErrorCode;
+import org.springframework.transaction.annotation.Isolation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -27,18 +34,25 @@ public class PaymentFacade {
     private final OrderProductRepository orderProductRepository;
     private final StockReservationService stockReservationService;
 
+    private final ProductRepository productRepository;
+    private final PaymentRepository paymentRepository;
+
     public PaymentFacade(
             PaymentService paymentService,
             OrderProductRepository orderProductRepository,
-            StockReservationService stockReservationService
+            StockReservationService stockReservationService,
+            ProductRepository productRepository,
+            PaymentRepository paymentRepository
     ) {
+        this.productRepository = productRepository;
+        this.paymentRepository = paymentRepository;
         this.paymentService = paymentService;
         this.orderProductRepository = orderProductRepository;
         this.stockReservationService = stockReservationService;
     }
 
     //
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PaymentResponse createPayment(
             Long memberId,
             Long orderId,
@@ -60,12 +74,29 @@ public class PaymentFacade {
         }
 
         Long paymentId = response.getPayId();
+        items.stream().map(ReservationItem::productId).distinct().sorted()
+                .forEach(productId -> initializeMissingStock(productId, paymentId));
         // Redis 호출 전에 DB 롧백 시 정리할 작업 등록
         registerRollbackCleanup(paymentId);
 
         //Redis 예약
         stockReservationService.reserve(paymentId, items);
         return response;
+    }
+
+    private void initializeMissingStock(Long productId, Long payId) {
+        if (stockReservationService.getAvailableStock(productId) != null) return;
+        Product product = productRepository.findActiveProductForUpdate(productId)
+                .orElseThrow(ProductNotFoundException::new);
+        if (stockReservationService.getAvailableStock(productId) != null) return;
+
+        // 예약이 남은 상품은 DB 실재고로 덮으면 이미 예약된 수량까지 판매하게 된다.
+        if (!paymentRepository.findOtherPaymentsForStock(productId, payId, PaymentStatus.READY).isEmpty()
+                || paymentRepository.findOtherPaymentsForStock(productId, payId, PaymentStatus.FAILED)
+                        .stream().anyMatch(stockReservationService::hasUnreleasedReservation)) {
+            throw new BusinessException(ErrorCode.STOCK_RECONCILIATION_REQUIRED);
+        }
+        stockReservationService.initializeIfAbsent(productId, product.getStock());
     }
 
     public PaymentResponse confirmPayment(Long memberId, Long payId) {

@@ -72,6 +72,15 @@ public class StockReservationService {
                 .get("inventory:available:" + productId);
     }
 
+    void initializeIfAbsent(Long productId, int stock) {
+        redisTemplate.opsForValue().setIfAbsent("inventory:available:" + productId, Integer.toString(stock));
+    }
+
+    boolean hasUnreleasedReservation(Long payId) {
+        Object status = redisTemplate.opsForHash().get("reservation:" + payId, "status");
+        return "ACTIVE".equals(status) || "CONFIRMING".equals(status);
+    }
+
     // redis 결제 예약
     public boolean reserve(Long paymentId, List<ReservationItem> items){
          //결제Id가 없는 경우, 상품Id가 없는 경우, 상품 재고가 없는 경우

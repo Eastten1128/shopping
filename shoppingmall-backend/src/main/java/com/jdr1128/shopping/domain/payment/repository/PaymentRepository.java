@@ -1,6 +1,7 @@
 package com.jdr1128.shopping.domain.payment.repository;
 
 import com.jdr1128.shopping.domain.payment.entity.Payment;
+import com.jdr1128.shopping.domain.payment.entity.PaymentStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -10,6 +11,14 @@ import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
+
+    @Query("""
+            select distinct p.payId from Payment p, OrderProduct item
+            where item.order = p.order and item.product.productId = :productId
+              and p.payId <> :currentPayId and p.payStatus = :status
+            """)
+    java.util.List<Long> findOtherPaymentsForStock(@Param("productId") Long productId,
+            @Param("currentPayId") Long currentPayId, @Param("status") PaymentStatus status);
 
     boolean existsByOrder_OrderId(Long paymentId);
 
