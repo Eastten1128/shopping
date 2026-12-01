@@ -18,7 +18,6 @@ import com.jdr1128.shopping.domain.order.exception.OutOfStockException;
 import com.jdr1128.shopping.domain.order.exception.PriceChangedException;
 import com.jdr1128.shopping.domain.order.repository.OrderProductRepository;
 import com.jdr1128.shopping.domain.order.repository.OrderRepository;
-import com.jdr1128.shopping.domain.payment.exception.AlreadyPaidException;
 import com.jdr1128.shopping.domain.product.entity.Product;
 import com.jdr1128.shopping.domain.product.entity.ProductStatus;
 import org.springframework.stereotype.Service;
@@ -144,41 +143,6 @@ public class OrderService {
         List<OrderProduct> orderProducts =
                 orderProductRepository.findByOrder_OrderId(order.getOrderId());
 
-        return OrderResponse.of(order, orderProducts);
-    }
-
-    //주문 취소
-    @Transactional
-    public OrderResponse cancelOrder(
-            Long memberId,
-            Long orderId
-    ) {
-        //취소할 주문의 order_id, member_id로 order 갖고옴
-        Order order = orderRepository.findByOrderIdAndMember_MemberId(orderId, memberId)
-                .orElseThrow(OrderNotFoundException::new);
-
-        //주문한 상품들을 가져옴
-        List<OrderProduct> orderProducts = orderProductRepository.findByOrder_OrderId(order.getOrderId());
-
-        //이미 취소된 주문은 재고를 다시 복구하지 않음
-        if (order.isCanceled()) {
-            return OrderResponse.of(order, orderProducts);
-        }
-
-        //ORDERED가 아닌 주문의 취소는 반려됨
-        if (order.getOrderStatus() != OrderStatus.ORDERED){
-            throw new AlreadyPaidException();
-        }
-
-        //주문상 상품들에 대해서 상품 개수 감소
-        for (OrderProduct orderProduct : orderProducts){
-            orderProduct.getProduct().increaseStock(orderProduct.getAmount());
-        }
-
-        //결제가 이미 주문 취소
-        order.cancel();
-
-        //order Return
         return OrderResponse.of(order, orderProducts);
     }
 

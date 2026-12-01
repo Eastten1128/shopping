@@ -692,3 +692,5 @@ GET /api/seller/products?includeStopped=true
 결제 생성 후 15분이 지나면 확정 요청은 `409 PAYMENT_EXPIRED`를 반환합니다. 서버는 기본 1분 간격으로 만료된 `READY` 결제와 주문을 `FAILED`로 처리하고, DB 커밋 뒤 Redis 예약 수량을 반환합니다. 반환이 실패하면 다음 실행에서 다시 처리합니다. 만료된 주문에서는 새 주문을 생성해 다시 결제할 수 있습니다.
 
 만료 시간과 정리 주기는 각각 `PAYMENT_RESERVATIONTIMEOUTMINUTES`와 `PAYMENT_RESERVATIONCLEANUPDELAYMS` 환경변수로 조정할 수 있습니다.
+
+결제 화면에서 **결제취소**를 누르면 `PATCH /api/orders/{orderId}/cancel`로 주문을 취소합니다. 결제 예약이 이미 만들어졌다면 주문은 `CANCELLED`, 미확정 결제는 `FAILED`로 기록하고 Redis 예약량을 반환합니다.

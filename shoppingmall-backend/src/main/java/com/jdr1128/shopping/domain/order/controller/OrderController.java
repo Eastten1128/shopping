@@ -9,6 +9,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import com.jdr1128.shopping.domain.payment.service.PaymentFacade;
+
 import java.net.URI;
 import java.util.List;
 
@@ -18,7 +20,11 @@ public class OrderController {
 
     private final OrderService orderService;
 
-    public OrderController(OrderService orderService) {
+    private final PaymentFacade paymentFacade;
+
+    public OrderController(OrderService orderService,
+                           PaymentFacade paymentFacade) {
+        this.paymentFacade = paymentFacade;
         this.orderService = orderService;
     }
 
@@ -66,7 +72,8 @@ public class OrderController {
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long orderId
     ) {
-        OrderResponse response = orderService.cancelOrder(
+        paymentFacade.cancelOrder(userDetails.getMemberId(), orderId);
+        OrderResponse response = orderService.getMyOrder(
                 userDetails.getMemberId(),
                 orderId
         );

@@ -2,7 +2,7 @@ import { useRef, useState, type SubmitEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import axios from 'axios';
 import { confirmPayment, payOrder } from '../api/paymentApi';
-import { getMyOrder } from '../api/orderApi';
+import { cancelOrder, getMyOrder } from '../api/orderApi';
 import type { OrderResponse } from '../types/order';
 
 export default function PaymentForm({ order }: { order: OrderResponse }) {
@@ -51,6 +51,24 @@ export default function PaymentForm({ order }: { order: OrderResponse }) {
         }
     }
 
+    async function cancel() {
+        if (submitting.current) return;
+        submitting.current = true;
+        setBusy(true);
+        setError('');
+        try {
+            await cancelOrder(order.orderId);
+            sessionStorage.removeItem(storageKey);
+            navigate(detailPath, { replace: true });
+        } catch (cause) {
+            setError(axios.isAxiosError(cause) && cause.response?.data?.message
+                || '결제를 취소하지 못했습니다. 다시 시도해 주세요.');
+        } finally {
+            submitting.current = false;
+            setBusy(false);
+        }
+    }
+
     return <main>
         <h1>결제</h1>
         <p>주문 번호 {order.orderId}</p>
@@ -64,7 +82,7 @@ export default function PaymentForm({ order }: { order: OrderResponse }) {
             <p><label>결제 금액 <input readOnly value={order.totalOrderPrice.toLocaleString() + '원'} /></label></p>
             {error && <p role="alert">{error}</p>}
             <button type="submit" disabled={busy}>{busy ? '결제 처리 중…' : '결제확인'}</button>{' '}
-            <button type="button" disabled>결제취소</button>
+            <button type="button" disabled={busy} onClick={cancel}>결제취소</button>
         </form>
         <Link to={detailPath}>주문 상세</Link>
     </main>;

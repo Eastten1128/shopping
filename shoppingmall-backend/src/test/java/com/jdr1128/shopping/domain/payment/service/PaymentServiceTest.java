@@ -189,7 +189,7 @@ class PaymentServiceTest {
     @Test
     @DisplayName("존재하지 않거나 다른 회원의 주문은 결제할 수 없다")
     void payOrder_rejectMissingOrOtherMembersOrder() {
-        when(orderRepository.findByOrderIdAndMember_MemberId(ORDER_ID, MEMBER_ID))
+        when(orderRepository.findMyOrderForUpdate(ORDER_ID, MEMBER_ID))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> paymentService.createPayment(MEMBER_ID, ORDER_ID, request(true)))
@@ -231,7 +231,7 @@ class PaymentServiceTest {
 
     //내 주문을 찾는다.
     private void givenMyOrder() {
-        when(orderRepository.findByOrderIdAndMember_MemberId(ORDER_ID, MEMBER_ID))
+        when(orderRepository.findMyOrderForUpdate(ORDER_ID, MEMBER_ID))
                 .thenReturn(Optional.of(order));
     }
 

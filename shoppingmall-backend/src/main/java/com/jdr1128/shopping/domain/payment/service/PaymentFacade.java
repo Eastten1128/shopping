@@ -111,6 +111,16 @@ public class PaymentFacade {
         }
     }
 
+    public void cancelOrder(Long memberId, Long orderId) {
+        paymentService.cancelOrderOrFindPayment(memberId, orderId).ifPresent(payId -> {
+            // 주문 잠금을 해제한 뒤 확정과 같은 결제 행 잠금을 획득한다.
+            paymentService.cancelReservedPayment(memberId, payId);
+            if (stockReservationService.hasUnreleasedReservation(payId)) {
+                stockReservationService.releaseFailedPayment(payId);
+            }
+        });
+    }
+
     public PaymentResponse failPayment(Long memberId, Long payId) {
         PaymentResponse failed = paymentService.failPayment(memberId, payId);
         // FAILED 커밋을 확인한 뒤에만 확정 중이던 예약까지 반환한다.

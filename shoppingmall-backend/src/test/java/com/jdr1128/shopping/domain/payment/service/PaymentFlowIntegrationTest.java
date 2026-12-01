@@ -418,6 +418,44 @@ public class PaymentFlowIntegrationTest {
         productService.deleteProduct(fixture.productAId(), fixture.sellerId(), Role.SELLER);
     }
 
+    @Test
+    void cancellingUnpaidOrderDoesNotIncreaseDbStock() {
+        paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId());
+        paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId());
+
+        assertNoPayment();
+        assertOrderStatus(OrderStatus.CANCELLED);
+        assertDbStocks(10, 5);
+        assertRedisStocks("10", "5");
+        assertThatThrownBy(() -> paymentFacade.createPayment(fixture.buyerId(), fixture.orderId(), request))
+                .isInstanceOf(com.jdr1128.shopping.domain.payment.exception.PaymentCancelException.class);
+    }
+
+    @Test
+    void cancellingReservedOrderReleasesStockOnceAndPreventsConfirmation() {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId());
+        paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId());
+
+        assertPaymentStatus(payId, PaymentStatus.FAILED);
+        assertOrderStatus(OrderStatus.CANCELLED);
+        assertDbStocks(10, 5);
+        assertRedisStocks("10", "5");
+        assertReservation(payId, "RELEASED");
+        assertThatThrownBy(() -> paymentFacade.confirmPayment(fixture.buyerId(), payId))
+                .isInstanceOf(com.jdr1128.shopping.domain.payment.exception.PaymentCancelException.class);
+    }
+
+    @Test
+    void cancellingPaidOrderLeavesCompletedPaymentAndStock() {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.confirmPayment(fixture.buyerId(), payId);
+
+        assertThatThrownBy(() -> paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId()))
+                .isInstanceOf(com.jdr1128.shopping.domain.payment.exception.PaymentCancelException.class);
+        assertCompleted(payId);
+    }
+
     private PaymentResponse createReservedPayment() {
         PaymentResponse created = paymentFacade.createPayment(
                 fixture.buyerId(), fixture.orderId(), request);

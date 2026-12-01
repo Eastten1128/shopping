@@ -16,3 +16,7 @@ export const getMyOrder = async (orderId: number): Promise<OrderResponse> => {
     const response = await axiosInstance.get<OrderResponse>(`/orders/${orderId}`);
     return response.data;
 };
+
+export async function cancelOrder(orderId: number): Promise<void> {
+    await axiosInstance.patch(`/orders/${orderId}/cancel`);
+}

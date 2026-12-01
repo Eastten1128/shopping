@@ -21,6 +21,7 @@ test('배송 정보 제출, 카드 검증, 확정 응답 오류 후 같은 결�
             orderStatus: 'ORDERED', totalOrderPrice: 8000, orderProducts: [] };
         const payments = [];
         let confirmations = 0;
+        let cancellations = 0;
         await page.route(url => url.pathname.startsWith('/api/'), async route => {
             const path = new URL(route.request().url()).pathname;
             const send = (json, status = 200) => route.fulfill({ json, status });
@@ -31,6 +32,11 @@ test('배송 정보 제출, 카드 검증, 확정 응답 오류 후 같은 결�
                     return send({ items: [{ cartItemId: 1, productName: '상품', quantity: 1, totalPrice: 7000 }], totalCartPrice: 7000 });
                 case '/api/orders':
                 case '/api/orders/7':
+                    return send(order);
+                case '/api/orders/7/cancel':
+                    assert.equal(route.request().method(), 'PATCH');
+                    cancellations++;
+                    order.orderStatus = 'CANCELLED';
                     return send(order);
                 case '/api/orders/7/payments':
                     payments.push(route.request().postDataJSON());
@@ -53,7 +59,7 @@ test('배송 정보 제출, 카드 검증, 확정 응답 오류 후 같은 결�
         const amount = page.getByLabel('결제 금액');
         assert.equal(await amount.inputValue(), '8,000원');
         assert.equal(await amount.isEditable(), false);
-        assert.equal(await page.getByRole('button', { name: '결제취소' }).isDisabled(), true);
+        assert.equal(await page.getByRole('button', { name: '결제취소' }).isEnabled(), true);
         await page.getByLabel('카드사').fill('테스트카드');
         const card = page.getByLabel('카드번호 16자리');
         await card.fill('1234');
@@ -69,6 +75,13 @@ test('배송 정보 제출, 카드 검증, 확정 응답 오류 후 같은 결�
         await page.getByText('주문 상태: PAID').waitFor();
         assert.deepEqual(payments, [{ cardCompany: '테스트카드', cardNumber: '****-****-****-1234' }]);
         assert.equal(confirmations, 2);
+
+        order.orderStatus = 'ORDERED';
+        await page.goto(new URL('/orders/7/payment', page.url()).href);
+        await page.getByRole('button', { name: '결제취소' }).click();
+        await page.getByText('주문 상태: CANCELLED').waitFor();
+        assert.equal(cancellations, 1);
+        assert.equal(payments.length, 1);
     } finally {
         await browser?.close();
         await server.close();

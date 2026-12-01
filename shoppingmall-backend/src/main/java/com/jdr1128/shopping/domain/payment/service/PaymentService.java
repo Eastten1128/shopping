@@ -1,5 +1,7 @@
 package com.jdr1128.shopping.domain.payment.service;
 
+import java.util.Optional;
+import com.jdr1128.shopping.domain.order.exception.OrderNotFoundException;
 import com.jdr1128.shopping.domain.member.entity.Member;
 import com.jdr1128.shopping.domain.order.entity.Order;
 import com.jdr1128.shopping.domain.order.entity.OrderProduct;
@@ -74,7 +76,7 @@ public class PaymentService {
             PaymentRequest request
     ) {
         //주문 가져오기
-        Order order = orderRepository.findByOrderIdAndMember_MemberId(orderId, memberId)
+        Order order = orderRepository.findMyOrderForUpdate(orderId, memberId)
                 .orElseThrow(PaymentNotFoundException::new);
 
         //주문의 Status == 결제완료 or 이미 그 주문의 결제내역이 존재하면 Exception
@@ -221,6 +223,29 @@ public class PaymentService {
             }
         }
         return payment.isFailed();
+    }
+
+    @Transactional
+    public Optional<Long> cancelOrderOrFindPayment(Long memberId, Long orderId) {
+        Order order = orderRepository.findMyOrderForUpdate(orderId, memberId)
+                .orElseThrow(OrderNotFoundException::new);
+        var payment = paymentRepository.findByOrder_OrderIdAndOrder_Member_MemberId(orderId, memberId);
+        if (payment.isPresent()) return payment.map(Payment::getPayId);
+        if (!order.isCanceled()) {
+            if (order.getOrderStatus() != OrderStatus.ORDERED) throw new AlreadyPaidException();
+            order.cancel();
+        }
+        return Optional.empty();
+    }
+
+    @Transactional
+    public void cancelReservedPayment(Long memberId, Long payId) {
+        Payment payment = paymentRepository.findMyPaymentForUpdate(memberId, payId)
+                .orElseThrow(PaymentNotFoundException::new);
+        if (payment.isFailed() && payment.getOrder().isCanceled()) return;
+        if (!payment.isReady()) throw new PaymentCancelException();
+        payment.fail();
+        payment.getOrder().cancel();
     }
 
     //결제 정보 조회
