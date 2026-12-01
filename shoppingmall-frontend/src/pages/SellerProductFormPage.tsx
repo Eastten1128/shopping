@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { getCategories } from '../api/categoryApi';
@@ -65,11 +66,11 @@ function SellerProductFormPage() {
         };
         setPending(true);
         try {
-            if (editing) await updateSellerProduct(id, request);
+            if (editing) await updateSellerProduct(id, { ...request, expectedStock: product?.stock });
             else await createProduct(request);
             navigate('/seller/products', { replace: true });
-        } catch {
-            setError('상품 저장에 실패했습니다. 입력 내용과 권한을 확인하고 다시 시도해주세요.');
+        } catch (error) {
+            setError(axios.isAxiosError(error) && error.response?.status === 409 ? error.response.data.message : '상품 저장에 실패했습니다. 입력 내용과 권한을 확인하고 다시 시도해주세요.');
         } finally { setPending(false); }
     };
 
@@ -79,7 +80,7 @@ function SellerProductFormPage() {
         try {
             await stopProduct(product.productId);
             navigate('/seller/products', { replace: true });
-        } catch { setStopError('판매중지에 실패했습니다. 다시 시도해주세요.'); }
+        } catch (error) { setStopError(axios.isAxiosError(error) && error.response?.status === 409 ? error.response.data.message : '판매중지에 실패했습니다. 다시 시도해주세요.'); }
         finally { setPending(false); }
     };
 

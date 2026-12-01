@@ -44,6 +44,7 @@ public enum ErrorCode {
     ORDER_ACCESS_DENIED(HttpStatus.FORBIDDEN, "해당 주문에 접근할 권한이 없습니다."),
     PRICE_CHANGED(HttpStatus.CONFLICT, "상품 가격이 변경되어 주문을 생성할 수 없습니다."),
     STOCK_RECONCILIATION_REQUIRED(HttpStatus.SERVICE_UNAVAILABLE, "진행 중인 재고 예약을 확인하고 있습니다. 잠시 후 다시 시도해주세요."),
+    PRODUCT_CHANGE_CONFLICT(HttpStatus.CONFLICT, "상품 재고가 변경되었거나 결제가 진행 중입니다. 상품을 다시 조회한 후 시도해주세요."),
     OUT_OF_STOCK(HttpStatus.CONFLICT, "상품 재고가 부족하여 주문을 생성할 수 없습니다."),
 
     // Payment

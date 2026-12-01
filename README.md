@@ -483,7 +483,7 @@ GET /api/products?categoryId=1
 | GET | `/api/seller/products/{productId}` | 내 판매상품 상세 조회, 판매 중지 상품도 조회 가능 | SELLER(본인 상품) |
 | PATCH | `/api/seller/products/{productId}` | 내 판매상품 수정, 판매 중지 상품은 중지 상태 유지 | SELLER(본인 상품) |
 
-목록 조회의 `includeStopped` 기본값은 `false`이며, `true`이면 소프트 딜리트된 판매 중지 상품도 포함합니다. 판매 중지는 `DELETE /api/products/{productId}`를 사용합니다.
+목록 조회의 `includeStopped` 기본값은 `false`이며, `true`이면 소프트 딜리트된 판매 중지 상품도 포함합니다. 판매자 화면의 판매 중지는 `DELETE /api/seller/products/{productId}`를 사용합니다. 재고 예약과 상품 수정·중지는 같은 상품 행을 잠급니다. 미확정 예약이 있으면 재고·상태 변경과 판매 중지는 409로 거절합니다. 재고가 바뀌면 Redis 가용 재고 키를 무효화하고 다음 예약에서 초기화합니다.
 
 ```text
 GET /api/seller/products?includeStopped=true

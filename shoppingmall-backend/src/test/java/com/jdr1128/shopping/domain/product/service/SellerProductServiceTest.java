@@ -28,6 +28,8 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class SellerProductServiceTest {
     @Mock ProductRepository products;
+    @Mock com.jdr1128.shopping.domain.payment.repository.PaymentRepository payments;
+    @Mock com.jdr1128.shopping.domain.payment.service.StockReservationService reservations;
     @Mock CategoryRepository categories;
     @Mock MemberRepository members;
     @InjectMocks ProductService service;
@@ -78,7 +80,7 @@ class SellerProductServiceTest {
     @Test
     void editsOwnersProductFields() {
         Product product = product();
-        when(products.findByProductIdAndSeller_MemberId(10L, 1L)).thenReturn(Optional.of(product));
+        when(products.findSellerProductForUpdate(10L, 1L)).thenReturn(Optional.of(product));
         when(categories.findByCategoryIdAndIsDeletedFalse(3L)).thenReturn(Optional.of(category()));
         ProductResponse response = service.updateSellerProduct(10L, request(), 1L, Role.SELLER);
         assertThat(response.getProductName()).isEqualTo("수정 상품");
@@ -94,7 +96,7 @@ class SellerProductServiceTest {
         Product product = product();
         product.delete();
         var deletedAt = product.getDeleteAt();
-        when(products.findByProductIdAndSeller_MemberId(10L, 1L)).thenReturn(Optional.of(product));
+        when(products.findSellerProductForUpdate(10L, 1L)).thenReturn(Optional.of(product));
         when(categories.findByCategoryIdAndIsDeletedFalse(3L)).thenReturn(Optional.of(category()));
         ProductResponse response = service.updateSellerProduct(10L, request(), 1L, Role.SELLER);
         assertThat(response.isDeleted()).isTrue();
@@ -106,7 +108,7 @@ class SellerProductServiceTest {
     @Test
     void stopUsesExistingSoftDeleteAndStoppedStatus() {
         Product product = product();
-        when(products.findByProductIdAndIsDeletedFalse(10L)).thenReturn(Optional.of(product));
+        when(products.findActiveProductForUpdate(10L)).thenReturn(Optional.of(product));
         service.deleteProduct(10L, 1L, Role.SELLER);
         assertThat(product.isDeleted()).isTrue();
         assertThat(product.getProductStatus()).isEqualTo(ProductStatus.STOPPED);
@@ -117,7 +119,7 @@ class SellerProductServiceTest {
     @Test
     void otherSellerCannotStopProduct() {
         Product product = product();
-        when(products.findByProductIdAndIsDeletedFalse(10L)).thenReturn(Optional.of(product));
+        when(products.findActiveProductForUpdate(10L)).thenReturn(Optional.of(product));
         assertThatThrownBy(() -> service.deleteProduct(10L, 2L, Role.SELLER))
                 .isInstanceOf(ProductAccessDeniedException.class);
         assertThat(product.isDeleted()).isFalse();

@@ -64,6 +64,7 @@ import static org.mockito.Mockito.doThrow;
 @ActiveProfiles("test")
 public class PaymentFlowIntegrationTest {
 
+    @Autowired private com.jdr1128.shopping.domain.product.service.ProductService productService;
     @Autowired private PaymentFacade paymentFacade;
     @Autowired private PaymentService paymentService;
     @Autowired private StringRedisTemplate redisTemplate;
@@ -334,6 +335,64 @@ public class PaymentFlowIntegrationTest {
         });
         assertThat(redisTemplate.hasKey(stockKey(fixture.productAId()))).isFalse();
         assertDbStocks(10, 5);
+    }
+
+    @Test
+    void reservationAndSellerStopUseTheSameProductLock() throws Exception {
+        var executor = Executors.newSingleThreadExecutor();
+        var started = new CountDownLatch(1);
+        try {
+            Future<?> stop = tx.execute(status -> {
+                createReservedPayment();
+                Future<?> attempt = executor.submit(() -> {
+                    started.countDown();
+                    productService.deleteProduct(fixture.productAId(), fixture.sellerId(), Role.SELLER);
+                });
+                try {
+                    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                    assertThatThrownBy(() -> attempt.get(200, TimeUnit.MILLISECONDS))
+                            .isInstanceOf(java.util.concurrent.TimeoutException.class);
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+                return attempt;
+            });
+            assertThatThrownBy(() -> stop.get(5, TimeUnit.SECONDS))
+                    .hasRootCauseInstanceOf(com.jdr1128.shopping.global.exception.BusinessException.class);
+            assertDbStocks(10, 5);
+            assertRedisStocks("8", "2");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void sellerStockChangeInvalidatesCachedStockAndRejectsStaleForm() {
+        var update = new com.jdr1128.shopping.domain.product.dto.ProductUpdateRequest();
+        ReflectionTestUtils.setField(update, "categoryId", fixture.categoryId());
+        ReflectionTestUtils.setField(update, "productName", "상품 A");
+        ReflectionTestUtils.setField(update, "productStatus", ProductStatus.SELLING);
+        ReflectionTestUtils.setField(update, "price", 1000);
+        ReflectionTestUtils.setField(update, "stock", 1);
+        ReflectionTestUtils.setField(update, "expectedStock", 10);
+        productService.updateSellerProduct(fixture.productAId(), update, fixture.sellerId(), Role.SELLER);
+        assertThat(redisTemplate.hasKey(stockKey(fixture.productAId()))).isFalse();
+        assertThatThrownBy(() -> productService.updateSellerProduct(fixture.productAId(), update,
+                fixture.sellerId(), Role.SELLER)).hasMessageContaining("재고가 변경");
+        assertThatThrownBy(() -> paymentFacade.createPayment(fixture.buyerId(), fixture.orderId(), request))
+                .isInstanceOf(OutOfStockException.class);
+        assertDbStocks(1, 5);
+        assertNoPayment();
+    }
+
+    @Test
+    void stoppedProductCannotBeReservedWithAWarmRedisKey() {
+        productService.deleteProduct(fixture.productAId(), fixture.sellerId(), Role.SELLER);
+        putStock(fixture.productAId(), "10");
+        assertThatThrownBy(() -> paymentFacade.createPayment(fixture.buyerId(), fixture.orderId(), request))
+                .isInstanceOf(com.jdr1128.shopping.domain.product.expection.ProductNotFoundException.class);
+        assertNoPayment();
+        assertRedisStocks("10", "5");
     }
 
     private PaymentResponse createReservedPayment() {

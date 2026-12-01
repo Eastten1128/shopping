@@ -17,13 +17,13 @@ export const createProduct = async (request: ProductWriteRequest): Promise<Selle
   return response.data;
 };
 
-export const updateSellerProduct = async (productId: number, request: ProductWriteRequest): Promise<SellerProduct> => {
+export const updateSellerProduct = async (productId: number, request: ProductWriteRequest & { expectedStock?: number }): Promise<SellerProduct> => {
   const response = await axiosInstance.patch<SellerProduct>(`/seller/products/${productId}`, request);
   return response.data;
 };
 
 export const stopProduct = async (productId: number): Promise<void> => {
-  await axiosInstance.delete(`/products/${productId}`);
+  await axiosInstance.delete(`/seller/products/${productId}`);
 };
 
 export const getProducts = async (

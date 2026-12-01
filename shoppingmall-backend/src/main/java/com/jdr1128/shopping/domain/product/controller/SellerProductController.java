@@ -31,6 +31,12 @@ public class SellerProductController {
         return productService.getSellerProduct(productId, user.getMemberId(), user.getMember().getRole());
     }
 
+    @DeleteMapping("/{productId}")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void stopProduct(@PathVariable Long productId, @AuthenticationPrincipal CustomUserDetails user) {
+        productService.stopSellerProduct(productId, user.getMemberId(), user.getMember().getRole());
+    }
+
     @PatchMapping("/{productId}")
     public ProductResponse updateProduct(@PathVariable Long productId, @Valid @RequestBody ProductUpdateRequest request,
                                          @AuthenticationPrincipal CustomUserDetails user) {

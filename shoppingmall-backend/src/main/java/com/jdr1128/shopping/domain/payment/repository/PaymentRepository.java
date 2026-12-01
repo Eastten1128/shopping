@@ -15,7 +15,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     @Query("""
             select distinct p.payId from Payment p, OrderProduct item
             where item.order = p.order and item.product.productId = :productId
-              and p.payId <> :currentPayId and p.payStatus = :status
+              and (:currentPayId is null or p.payId <> :currentPayId) and p.payStatus = :status
             """)
     java.util.List<Long> findOtherPaymentsForStock(@Param("productId") Long productId,
             @Param("currentPayId") Long currentPayId, @Param("status") PaymentStatus status);

@@ -75,7 +75,7 @@ public class PaymentFacade {
 
         Long paymentId = response.getPayId();
         items.stream().map(ReservationItem::productId).distinct().sorted()
-                .forEach(productId -> initializeMissingStock(productId, paymentId));
+                .forEach(productId -> lockProductForReservation(productId, paymentId));
         // Redis 호출 전에 DB 롧백 시 정리할 작업 등록
         registerRollbackCleanup(paymentId);
 
@@ -84,10 +84,12 @@ public class PaymentFacade {
         return response;
     }
 
-    private void initializeMissingStock(Long productId, Long payId) {
-        if (stockReservationService.getAvailableStock(productId) != null) return;
+    private void lockProductForReservation(Long productId, Long payId) {
         Product product = productRepository.findActiveProductForUpdate(productId)
                 .orElseThrow(ProductNotFoundException::new);
+        if (product.getProductStatus() != com.jdr1128.shopping.domain.product.entity.ProductStatus.SELLING) {
+            throw new OutOfStockException();
+        }
         if (stockReservationService.getAvailableStock(productId) != null) return;
 
         // 예약이 남은 상품은 DB 실재고로 덮으면 이미 예약된 수량까지 판매하게 된다.

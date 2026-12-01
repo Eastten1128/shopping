@@ -21,6 +21,10 @@ public interface ProductRepository extends JpaRepository<Product,Long> {
     Optional<Product> findActiveProductForUpdate(@Param("productId") Long productId);
 
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Product p where p.productId = :id and p.seller.memberId = :seller")
+    Optional<Product> findSellerProductForUpdate(@Param("id") Long id, @Param("seller") Long seller);
+
     //삭제되지 않은 모든 상품 검색
     List<Product> findByIsDeletedFalse();
 

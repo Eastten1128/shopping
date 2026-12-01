@@ -71,7 +71,7 @@ class ProductServiceTest {
         ReflectionTestUtils.setField(request, "stock", 5);
         ReflectionTestUtils.setField(request, "productStatus", ProductStatus.SELLING);
 
-        when(productRepository.findByProductIdAndIsDeletedFalse(productId))
+        when(productRepository.findActiveProductForUpdate(productId))
                 .thenReturn(Optional.of(product));
 
         //when & then

@@ -31,6 +31,10 @@ public class ProductUpdateRequest {
     @NotNull(message = "상품 상태는 필수입니다")
     private ProductStatus productStatus;
 
+    private Integer expectedStock;
+
+    public Integer getExpectedStock() { return expectedStock; }
+
     public ProductUpdateRequest() {
     }
 

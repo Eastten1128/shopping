@@ -19,6 +19,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.jdr1128.shopping.domain.payment.service.StockReservationService;
+import com.jdr1128.shopping.domain.payment.repository.PaymentRepository;
+import com.jdr1128.shopping.domain.payment.entity.PaymentStatus;
+import com.jdr1128.shopping.global.exception.BusinessException;
+import com.jdr1128.shopping.global.exception.ErrorCode;
 import java.util.List;
 
 @Service
@@ -29,13 +34,18 @@ public class ProductService {
     private final CategoryRepository categoryRepository;
     private final MemberRepository memberRepository;
 
+    private final StockReservationService reservations;
+    private final PaymentRepository payments;
+
     public ProductService(
             ProductRepository productRepository,
             CategoryRepository categoryRepository,
-            MemberRepository memberRepository
+            MemberRepository memberRepository, StockReservationService reservations, PaymentRepository payments
     ) {
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
+        this.reservations = reservations;
+        this.payments = payments;
         this.memberRepository = memberRepository;
     }
 
@@ -89,13 +99,15 @@ public class ProductService {
 
     @Transactional
     public ProductResponse updateSellerProduct(Long productId, ProductUpdateRequest request, Long sellerId, Role role) {
-        Product product = findSellerProduct(productId, sellerId, role);
+        validateSeller(role);
+        Product product = productRepository.findSellerProductForUpdate(productId, sellerId).orElseThrow(ProductNotFoundException::new);
         Category category = categoryRepository.findByCategoryIdAndIsDeletedFalse(request.getCategoryId())
                 .orElseThrow(CategoryNotFoundException::new);
         // 판매중지는 DELETE로만 처리하고, 중지된 상품을 수정해도 판매를 재개하지 않는다.
         if (!product.isDeleted() && request.getProductStatus() == ProductStatus.STOPPED) {
             throw new ProductAccessDeniedException();
         }
+        prepareUpdate(product, request);
         product.updateProduct(category, request.getProductName(), request.getPrice(), request.getStock(),
                 product.isDeleted() ? ProductStatus.STOPPED : request.getProductStatus());
         return ProductResponse.from(product);
@@ -140,7 +152,7 @@ public class ProductService {
             Long loginMemberId,     //회원Id체크
             Role loginMemberRole //권한 체크용
     ){
-        Product product = findActiveProduct(productId);
+        Product product = productRepository.findActiveProductForUpdate(productId).orElseThrow(ProductNotFoundException::new);
 
         //Role 검증
         validateProductOwnerOrAdmin(product, loginMemberId, loginMemberRole);
@@ -148,6 +160,7 @@ public class ProductService {
         Category category = categoryRepository.findByCategoryIdAndIsDeletedFalse(request.getCategoryId())
                 .orElseThrow(CategoryNotFoundException::new);
 
+        prepareUpdate(product, request);
         product.updateProduct(
                 category,
                 request.getProductName(),
@@ -160,6 +173,11 @@ public class ProductService {
     }
 
 
+    public void stopSellerProduct(Long productId, Long sellerId, Role role) {
+        validateSeller(role);
+        deleteProduct(productId, sellerId, role);
+    }
+
     //상품 삭제
     @Transactional
     public void deleteProduct(
@@ -167,13 +185,33 @@ public class ProductService {
             Long loginMemberId,
             Role loginMemberRole
     ){
-        Product product = findActiveProduct(productId);
+        Product product = productRepository.findActiveProductForUpdate(productId).orElseThrow(ProductNotFoundException::new);
 
         validateProductOwnerOrAdmin(product, loginMemberId, loginMemberRole);
 
+        guardInventoryChange(product);
         product.delete();
     }
 
+
+    private void prepareUpdate(Product product, ProductUpdateRequest request) {
+        if (request.getExpectedStock() != null && request.getExpectedStock() != product.getStock()) {
+            throw new BusinessException(ErrorCode.PRODUCT_CHANGE_CONFLICT);
+        }
+        if (request.getStock() != product.getStock() || request.getProductStatus() != product.getProductStatus()) {
+            guardInventoryChange(product);
+        }
+    }
+
+    private void guardInventoryChange(Product product) {
+        Long id = product.getProductId();
+        if (!payments.findOtherPaymentsForStock(id, null, PaymentStatus.READY).isEmpty()
+                || payments.findOtherPaymentsForStock(id, null, PaymentStatus.FAILED)
+                        .stream().anyMatch(reservations::hasUnreleasedReservation)) {
+            throw new BusinessException(ErrorCode.PRODUCT_CHANGE_CONFLICT);
+        }
+        reservations.invalidateAvailableStock(id);
+    }
 
     //존재하는 상품 찾기
     public Product findActiveProduct(Long productId){

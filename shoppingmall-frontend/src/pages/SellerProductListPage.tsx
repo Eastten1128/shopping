@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { getSellerProducts, stopProduct } from '../api/productApi';
@@ -39,8 +40,8 @@ function SellerProductListPage() {
                     ? { ...product, deleted: true, productStatus: 'STOPPED' } : product)
                 : current.filter(product => product.productId !== selected.productId));
             setSelected(null);
-        } catch {
-            setStopError('판매중지에 실패했습니다. 다시 시도해주세요.');
+        } catch (error) {
+            setStopError(axios.isAxiosError(error) && error.response?.status === 409 ? error.response.data.message : '판매중지에 실패했습니다. 다시 시도해주세요.');
         } finally {
             setStopping(false);
         }

@@ -72,11 +72,15 @@ public class StockReservationService {
                 .get("inventory:available:" + productId);
     }
 
+    public void invalidateAvailableStock(Long productId) {
+        redisTemplate.delete("inventory:available:" + productId);
+    }
+
     void initializeIfAbsent(Long productId, int stock) {
         redisTemplate.opsForValue().setIfAbsent("inventory:available:" + productId, Integer.toString(stock));
     }
 
-    boolean hasUnreleasedReservation(Long payId) {
+    public boolean hasUnreleasedReservation(Long payId) {
         Object status = redisTemplate.opsForHash().get("reservation:" + payId, "status");
         return "ACTIVE".equals(status) || "CONFIRMING".equals(status);
     }
