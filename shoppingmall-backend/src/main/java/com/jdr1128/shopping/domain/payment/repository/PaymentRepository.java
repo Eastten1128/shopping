@@ -27,16 +27,22 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     interface ExpirationCandidate {
         Long getPayId();
         Long getMemberId();
-        PaymentStatus getStatus();
     }
 
     @Query("""
-            select p.payId as payId, p.order.member.memberId as memberId, p.payStatus as status
-            from Payment p where p.payStatus in :statuses and p.createdAt <= :cutoff
+            select p.payId as payId, p.order.member.memberId as memberId
+            from Payment p where p.payStatus = :status and p.createdAt <= :cutoff
               and p.payId > :afterId order by p.payId
             """)
-    List<ExpirationCandidate> findExpirationCandidates(@Param("statuses") List<PaymentStatus> statuses,
+    List<ExpirationCandidate> findExpirationCandidates(@Param("status") PaymentStatus status,
             @Param("cutoff") LocalDateTime cutoff, @Param("afterId") Long afterId, Pageable page);
+
+    @Query("""
+            select p.payId from Payment p where p.payStatus = :status
+              and p.payId > :afterId order by p.payId
+            """)
+    List<Long> findPaymentIdsByStatus(@Param("status") PaymentStatus status,
+            @Param("afterId") Long afterId, Pageable page);
 
     boolean existsByOrder_OrderId(Long paymentId);
 

@@ -485,7 +485,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
-    void cleanupRetriesRedisReleaseAfterCancellationCommits() {
+    void cleanupRetriesRedisReleaseBeforeReservationExpires() {
         Long payId = createReservedPayment().getPayId();
         doThrow(new IllegalStateException("테스트용 Redis 반환 실패"))
                 .doCallRealMethod()
@@ -500,9 +500,8 @@ public class PaymentFlowIntegrationTest {
         assertRedisStocks("8", "2");
         assertReservation(payId, "ACTIVE");
 
-        // 현재 정리 작업은 만료 기준을 지난 결제를 재처리한다.
-        jdbc.update("update payments set created_at = ? where pay_id = ?",
-                java.time.LocalDateTime.now().minusMinutes(16), payId);
+        assertThat(jdbc.queryForObject("select created_at from payments where pay_id = ?",
+                java.time.LocalDateTime.class, payId)).isAfter(paymentService.expirationCutoff());
         cleanupScheduler.cleanup();
         cleanupScheduler.cleanup();
 
@@ -511,6 +510,18 @@ public class PaymentFlowIntegrationTest {
         assertDbStocks(10, 5);
         assertRedisStocks("10", "5");
         assertReservation(payId, "RELEASED");
+    }
+
+    @Test
+    void cleanupKeepsFreshReadyReservations() {
+        Long payId = createReservedPayment().getPayId();
+        cleanupScheduler.cleanup();
+
+        assertOrderStatus(OrderStatus.ORDERED);
+        assertPaymentStatus(payId, PaymentStatus.READY);
+        assertDbStocks(10, 5);
+        assertRedisStocks("8", "2");
+        assertReservation(payId, "ACTIVE");
     }
 
     private void assertConcurrentCheckoutRequestLoses(Runnable first, Runnable second) throws Exception {

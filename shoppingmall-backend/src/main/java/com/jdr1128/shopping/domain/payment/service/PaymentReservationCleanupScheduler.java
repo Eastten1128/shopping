@@ -9,10 +9,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 @Component
 public class PaymentReservationCleanupScheduler {
+    private static final PageRequest BATCH = PageRequest.of(0, 100);
     private static final Logger log = LoggerFactory.getLogger(PaymentReservationCleanupScheduler.class);
     private final PaymentRepository payments;
     private final PaymentService paymentService;
@@ -28,11 +28,31 @@ public class PaymentReservationCleanupScheduler {
     @Scheduled(fixedDelayString = "${payment.reservation-cleanup-delay-ms:60000}",
             initialDelayString = "${payment.reservation-cleanup-delay-ms:60000}")
     public void cleanup() {
+        retryFailedReservations();
+        expireReadyPayments();
+    }
+
+    private void retryFailedReservations() {
+        long afterId = 0;
+        while (true) {
+            var paymentIds = payments.findPaymentIdsByStatus(PaymentStatus.FAILED, afterId, BATCH);
+            if (paymentIds.isEmpty()) return;
+            for (Long payId : paymentIds) {
+                afterId = payId;
+                try {
+                    releaseReservation(payId);
+                } catch (RuntimeException e) {
+                    log.warn("결제 예약 반환 재시도 실패: paymentId={}", payId, e);
+                }
+            }
+        }
+    }
+
+    private void expireReadyPayments() {
         var cutoff = paymentService.expirationCutoff();
         long afterId = 0;
         while (true) {
-            var candidates = payments.findExpirationCandidates(List.of(PaymentStatus.READY, PaymentStatus.FAILED),
-                    cutoff, afterId, PageRequest.of(0, 100));
+            var candidates = payments.findExpirationCandidates(PaymentStatus.READY, cutoff, afterId, BATCH);
             if (candidates.isEmpty()) return;
             for (var candidate : candidates) {
                 afterId = candidate.getPayId();
@@ -47,12 +67,13 @@ public class PaymentReservationCleanupScheduler {
 
     private void expire(PaymentRepository.ExpirationCandidate candidate, LocalDateTime cutoff) {
         Long payId = candidate.getPayId();
-        if (candidate.getStatus() == PaymentStatus.FAILED) {
-            if (reservations.hasUnreleasedReservation(payId)) reservations.releaseFailedPayment(payId);
-            return;
+        if (paymentService.expirePayment(candidate.getMemberId(), payId, cutoff)) {
+            releaseReservation(payId);
         }
-        if (paymentService.expirePayment(candidate.getMemberId(), payId, cutoff)
-                && reservations.hasUnreleasedReservation(payId)) {
+    }
+
+    private void releaseReservation(Long payId) {
+        if (reservations.hasUnreleasedReservation(payId)) {
             reservations.releaseFailedPayment(payId);
         }
     }

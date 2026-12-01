@@ -57,7 +57,12 @@ export default function PaymentForm({ order }: { order: OrderResponse }) {
         setBusy(true);
         setError('');
         try {
-            await cancelOrder(order.orderId);
+            try {
+                await cancelOrder(order.orderId);
+            } catch (cause) {
+                const latest = await getMyOrder(order.orderId).catch(() => null);
+                if (latest?.orderStatus !== 'CANCELLED') throw cause;
+            }
             sessionStorage.removeItem(storageKey);
             navigate(detailPath, { replace: true });
         } catch (cause) {

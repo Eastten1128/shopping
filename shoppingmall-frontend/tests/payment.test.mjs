@@ -35,9 +35,9 @@ test('배송 정보 제출, 카드 검증, 확정 응답 오류 후 같은 결�
                     return send(order);
                 case '/api/orders/7/cancel':
                     assert.equal(route.request().method(), 'PATCH');
-                    cancellations++;
+                    if (++cancellations === 1) return send({ message: '취소 요청을 처리하지 못했습니다.' }, 500);
                     order.orderStatus = 'CANCELLED';
-                    return send(order);
+                    return send({ message: '예약 반환에 실패했습니다.' }, 500);
                 case '/api/orders/7/payments':
                     payments.push(route.request().postDataJSON());
                     return send({ payId: 8 }, 201);
@@ -78,9 +78,13 @@ test('배송 정보 제출, 카드 검증, 확정 응답 오류 후 같은 결�
 
         order.orderStatus = 'ORDERED';
         await page.goto(new URL('/orders/7/payment', page.url()).href);
-        await page.getByRole('button', { name: '결제취소' }).click();
+        const cancel = page.getByRole('button', { name: '결제취소' });
+        await cancel.click();
+        await page.getByRole('alert').getByText('취소 요청을 처리하지 못했습니다.').waitFor();
+        assert.equal(new URL(page.url()).pathname, '/orders/7/payment');
+        await cancel.click();
         await page.getByText('주문 상태: CANCELLED').waitFor();
-        assert.equal(cancellations, 1);
+        assert.equal(cancellations, 2);
         assert.equal(payments.length, 1);
     } finally {
         await browser?.close();
