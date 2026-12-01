@@ -456,6 +456,91 @@ public class PaymentFlowIntegrationTest {
         assertCompleted(payId);
     }
 
+    @Test
+    void confirmationHoldingPaymentLockRejectsConcurrentCancellation() throws Exception {
+        Long payId = createReservedPayment().getPayId();
+
+        assertConcurrentCheckoutRequestLoses(
+                () -> paymentFacade.confirmPayment(fixture.buyerId(), payId),
+                () -> paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId()));
+
+        assertCompleted(payId);
+    }
+
+    @Test
+    void cancellationHoldingPaymentLockRejectsConcurrentConfirmation() throws Exception {
+        Long payId = createReservedPayment().getPayId();
+
+        // 취소의 DB 단계만 열어 두어 경합을 재현한다. Redis 반환은 커밋 이후 실행한다.
+        assertConcurrentCheckoutRequestLoses(
+                () -> paymentService.cancelReservedPayment(fixture.buyerId(), payId),
+                () -> paymentFacade.confirmPayment(fixture.buyerId(), payId));
+        paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId());
+
+        assertOrderStatus(OrderStatus.CANCELLED);
+        assertPaymentStatus(payId, PaymentStatus.FAILED);
+        assertDbStocks(10, 5);
+        assertRedisStocks("10", "5");
+        assertReservation(payId, "RELEASED");
+    }
+
+    @Test
+    void cleanupRetriesRedisReleaseAfterCancellationCommits() {
+        Long payId = createReservedPayment().getPayId();
+        doThrow(new IllegalStateException("테스트용 Redis 반환 실패"))
+                .doCallRealMethod()
+                .when(stockReservationService).releaseFailedPayment(payId);
+
+        assertThatThrownBy(() -> paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId()))
+                .hasMessage("테스트용 Redis 반환 실패");
+
+        assertOrderStatus(OrderStatus.CANCELLED);
+        assertPaymentStatus(payId, PaymentStatus.FAILED);
+        assertDbStocks(10, 5);
+        assertRedisStocks("8", "2");
+        assertReservation(payId, "ACTIVE");
+
+        // 현재 정리 작업은 만료 기준을 지난 결제를 재처리한다.
+        jdbc.update("update payments set created_at = ? where pay_id = ?",
+                java.time.LocalDateTime.now().minusMinutes(16), payId);
+        cleanupScheduler.cleanup();
+        cleanupScheduler.cleanup();
+
+        assertOrderStatus(OrderStatus.CANCELLED);
+        assertPaymentStatus(payId, PaymentStatus.FAILED);
+        assertDbStocks(10, 5);
+        assertRedisStocks("10", "5");
+        assertReservation(payId, "RELEASED");
+    }
+
+    private void assertConcurrentCheckoutRequestLoses(Runnable first, Runnable second) throws Exception {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        CountDownLatch started = new CountDownLatch(1);
+        try {
+            Future<?> competingRequest = tx.execute(status -> {
+                first.run();
+                Future<?> request = executor.submit(() -> {
+                    started.countDown();
+                    second.run();
+                });
+                try {
+                    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                    assertThatThrownBy(() -> request.get(200, TimeUnit.MILLISECONDS))
+                            .isInstanceOf(java.util.concurrent.TimeoutException.class);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                return request;
+            });
+
+            assertThatThrownBy(() -> competingRequest.get(5, TimeUnit.SECONDS))
+                    .hasRootCauseInstanceOf(com.jdr1128.shopping.domain.payment.exception.PaymentCancelException.class);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     private PaymentResponse createReservedPayment() {
         PaymentResponse created = paymentFacade.createPayment(
                 fixture.buyerId(), fixture.orderId(), request);
