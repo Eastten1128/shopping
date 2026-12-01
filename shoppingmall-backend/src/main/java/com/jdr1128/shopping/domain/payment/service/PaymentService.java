@@ -22,6 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import com.jdr1128.shopping.global.exception.BusinessException;
+import com.jdr1128.shopping.global.exception.ErrorCode;
+import org.springframework.beans.factory.annotation.Value;
+
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -30,6 +35,13 @@ import java.util.stream.Collectors;
 @Service
 @Transactional(readOnly=true)
 public class PaymentService {
+
+    @Value("${payment.reservation-timeout-minutes:15}")
+    private long reservationTimeoutMinutes;
+
+    LocalDateTime expirationCutoff() {
+        return LocalDateTime.now().minusMinutes(reservationTimeoutMinutes);
+    }
 
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
@@ -108,6 +120,10 @@ public class PaymentService {
         // 결제 행 Lock 걸고 결제행 찾기
         Payment payment = paymentRepository.findMyPaymentForUpdate(memberId, paymentId)
                 .orElseThrow(PaymentNotFoundException::new);
+
+        if (payment.isReady() && !payment.getCreatedAt().isAfter(expirationCutoff())) {
+            throw new BusinessException(ErrorCode.PAYMENT_EXPIRED);
+        }
 
         // 결제 내 주문 상품을 합산 정렬
         Map<Long, Integer> quantities = new TreeMap<>();
@@ -193,6 +209,19 @@ public class PaymentService {
         return PaymentResponse.from(payment);
     }
 
+
+    @Transactional
+    public boolean expirePayment(Long memberId, Long payId, LocalDateTime cutoff) {
+        var payment = paymentRepository.findMyPaymentForUpdate(memberId, payId).orElse(null);
+        if (payment == null || payment.getCreatedAt().isAfter(cutoff)) return false;
+        if (payment.isReady()) {
+            payment.fail();
+            if (payment.getOrder().getOrderStatus() == OrderStatus.ORDERED) {
+                payment.getOrder().fail();
+            }
+        }
+        return payment.isFailed();
+    }
 
     //결제 정보 조회
     public PaymentResponse getPayment(

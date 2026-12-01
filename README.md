@@ -686,3 +686,9 @@ GET /api/seller/products?includeStopped=true
 - `OrderProduct`에는 주문 시점 상품명과 가격을 반드시 스냅샷으로 저장합니다.
 - Redis는 장바구니 원본 저장소가 아니라 캐시로 사용합니다.
 - 리뷰와 대댓글은 1차 MVP에 포함하지 않고 2차 기능으로 분리합니다.
+
+### 결제 예약 만료
+
+결제 생성 후 15분이 지나면 확정 요청은 `409 PAYMENT_EXPIRED`를 반환합니다. 서버는 기본 1분 간격으로 만료된 `READY` 결제와 주문을 `FAILED`로 처리하고, DB 커밋 뒤 Redis 예약 수량을 반환합니다. 반환이 실패하면 다음 실행에서 다시 처리합니다. 만료된 주문에서는 새 주문을 생성해 다시 결제할 수 있습니다.
+
+만료 시간과 정리 주기는 각각 `PAYMENT_RESERVATIONTIMEOUTMINUTES`와 `PAYMENT_RESERVATIONCLEANUPDELAYMS` 환경변수로 조정할 수 있습니다.

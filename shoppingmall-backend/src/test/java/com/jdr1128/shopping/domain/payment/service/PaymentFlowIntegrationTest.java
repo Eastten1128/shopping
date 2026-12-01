@@ -54,7 +54,10 @@ import static org.mockito.Mockito.doThrow;
 // 실제 커밋과 afterCommit을 검증하므로 클래스/테스트에 @Transactional을 붙이지 않는다.
 // Redis 6380은 테스트 전용 인스턴스여야 한다. MySQL 락 호환성은 별도 검증 대상이다.
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:payment-flow-test;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=${PAYMENT_TEST_DB_URL:jdbc:h2:mem:payment-flow-test;DB_CLOSE_DELAY=-1}",
+        "spring.datasource.driver-class-name=${PAYMENT_TEST_DB_DRIVER:org.h2.Driver}",
+        "spring.datasource.username=${PAYMENT_TEST_DB_USERNAME:sa}",
+        "spring.datasource.password=${PAYMENT_TEST_DB_PASSWORD:}",
         "spring.data.redis.host=127.0.0.1",
         "spring.data.redis.port=6380",
         "spring.data.redis.database=0",
@@ -65,6 +68,7 @@ import static org.mockito.Mockito.doThrow;
 public class PaymentFlowIntegrationTest {
 
     @Autowired private com.jdr1128.shopping.domain.product.service.ProductService productService;
+    @Autowired private PaymentReservationCleanupScheduler cleanupScheduler;
     @Autowired private PaymentFacade paymentFacade;
     @Autowired private PaymentService paymentService;
     @Autowired private StringRedisTemplate redisTemplate;
@@ -393,6 +397,25 @@ public class PaymentFlowIntegrationTest {
                 .isInstanceOf(com.jdr1128.shopping.domain.product.expection.ProductNotFoundException.class);
         assertNoPayment();
         assertRedisStocks("10", "5");
+    }
+
+    @Test
+    void expiredReservationCannotConfirmAndCleanupReleasesItOnce() {
+        Long id = createReservedPayment().getPayId();
+        tx.executeWithoutResult(status -> jdbc.update("update payments set created_at = ? where pay_id = ?",
+                java.time.LocalDateTime.now().minusMinutes(16), id));
+
+        assertThatThrownBy(() -> paymentFacade.confirmPayment(fixture.buyerId(), id))
+                .hasMessageContaining("결제 예약 시간이");
+        cleanupScheduler.cleanup();
+        cleanupScheduler.cleanup();
+
+        assertPaymentStatus(id, PaymentStatus.FAILED);
+        assertOrderStatus(OrderStatus.FAILED);
+        assertDbStocks(10, 5);
+        assertRedisStocks("10", "5");
+        assertReservation(id, "RELEASED");
+        productService.deleteProduct(fixture.productAId(), fixture.sellerId(), Role.SELLER);
     }
 
     private PaymentResponse createReservedPayment() {

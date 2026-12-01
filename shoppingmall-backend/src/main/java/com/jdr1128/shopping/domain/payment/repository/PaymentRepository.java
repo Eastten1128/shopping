@@ -8,6 +8,10 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import org.springframework.data.domain.Pageable;
+
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
@@ -19,6 +23,20 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             """)
     java.util.List<Long> findOtherPaymentsForStock(@Param("productId") Long productId,
             @Param("currentPayId") Long currentPayId, @Param("status") PaymentStatus status);
+
+    interface ExpirationCandidate {
+        Long getPayId();
+        Long getMemberId();
+        PaymentStatus getStatus();
+    }
+
+    @Query("""
+            select p.payId as payId, p.order.member.memberId as memberId, p.payStatus as status
+            from Payment p where p.payStatus in :statuses and p.createdAt <= :cutoff
+              and p.payId > :afterId order by p.payId
+            """)
+    List<ExpirationCandidate> findExpirationCandidates(@Param("statuses") List<PaymentStatus> statuses,
+            @Param("cutoff") LocalDateTime cutoff, @Param("afterId") Long afterId, Pageable page);
 
     boolean existsByOrder_OrderId(Long paymentId);
 
