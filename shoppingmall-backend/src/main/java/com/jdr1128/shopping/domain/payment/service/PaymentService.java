@@ -267,35 +267,25 @@ public class PaymentService {
     )
     {
 
-        //Payment 정보 가져오기
-        Payment payment = paymentRepository.findByPayIdAndOrder_Member_MemberId(
-                payId,
-                memberId
-                )
+        Payment payment = paymentRepository.findMyPaymentForUpdate(memberId, payId)
                 .orElseThrow(PaymentNotFoundException::new);
+        if (payment.isCancelled()) return PaymentResponse.from(payment);
+        if (!payment.isComplete()) throw new PaymentCancelException();
 
-        //결제가 완료되지 않았다면 Exception
-        if (!payment.isComplete()) {
-            throw new PaymentCancelException();
+        var orderProducts = orderProductRepository.findByOrder_OrderId(payment.getOrder().getOrderId());
+        Map<Long, Integer> quantities = new TreeMap<>();
+        for (OrderProduct item : orderProducts) {
+            quantities.merge(item.getProduct().getProductId(), item.getAmount(), Math::addExact);
         }
-
-        //결제 취소
+        for (var entry : quantities.entrySet()) {
+            Product product = productRepository.findProductForUpdate(entry.getKey())
+                    .orElseThrow(com.jdr1128.shopping.domain.product.expection.ProductNotFoundException::new);
+            product.increaseStock(entry.getValue());
+        }
+        stockReservationService.prepareCancellation(payId);
         payment.cancel();
-        //결제 연동된 주문도 취소
         payment.getOrder().cancel();
-        //결제했던 주문의 재고 돌려놓기
-        restoreStock(payment.getOrder().getOrderId());
-
         return PaymentResponse.from(payment);
-    }
-
-    //재고 원래대로 돌려놓기
-    public void restoreStock(Long orderId){
-        List<OrderProduct> orderProducts = orderProductRepository.findByOrder_OrderId(orderId);
-
-        for( OrderProduct orderProduct : orderProducts){
-            orderProduct.getProduct().increaseStock(orderProduct.getAmount());
-        }
     }
 
     private void registerConfirmAfterCommit(

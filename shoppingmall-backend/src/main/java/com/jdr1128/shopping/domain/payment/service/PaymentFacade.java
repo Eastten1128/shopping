@@ -95,7 +95,9 @@ public class PaymentFacade {
         // 예약이 남은 상품은 DB 실재고로 덮으면 이미 예약된 수량까지 판매하게 된다.
         if (!paymentRepository.findOtherPaymentsForStock(productId, payId, PaymentStatus.READY).isEmpty()
                 || paymentRepository.findOtherPaymentsForStock(productId, payId, PaymentStatus.FAILED)
-                        .stream().anyMatch(stockReservationService::hasUnreleasedReservation)) {
+                        .stream().anyMatch(stockReservationService::hasUnreleasedReservation)
+                || paymentRepository.findOtherPaymentsForStock(productId, payId, PaymentStatus.CANCELLED)
+                        .stream().anyMatch(stockReservationService::hasPendingCancellation)) {
             throw new BusinessException(ErrorCode.STOCK_RECONCILIATION_REQUIRED);
         }
         stockReservationService.initializeIfAbsent(productId, product.getStock());
@@ -109,6 +111,12 @@ public class PaymentFacade {
             failPayment(memberId, payId);
             throw e;
         }
+    }
+
+    public PaymentResponse cancelPayment(Long memberId, Long payId) {
+        PaymentResponse cancelled = paymentService.cancelPayment(memberId, payId);
+        stockReservationService.releaseCancelledPayment(payId);
+        return cancelled;
     }
 
     public void cancelOrder(Long memberId, Long orderId) {

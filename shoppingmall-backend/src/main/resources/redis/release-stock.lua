@@ -2,7 +2,7 @@
 -- KEYS[2...]: 반환할 상품의 재고 키
 --
 -- ARGV[1]: Java에서 읽은 예약 items
--- ARGV[2]: FAILED 또는 ROLLBACK
+-- ARGV[2]: FAILED, ROLLBACK 또는 CANCELLED
 -- ARGV[3...]: 각 상품에 반환할 수량
 --
 --  1: 해제 성공
@@ -45,13 +45,18 @@ end
 
 
 local status = redis.call('HGET', reservationKey, 'status')
--- 중복 해제는 추가 변환 없이 종료
-if status == 'RELEASED' then
+local cancelled = ARGV[2] == 'CANCELLED'
+local finalStatus = cancelled and 'REFUNDED' or 'RELEASED'
+if status == finalStatus then
     return 0
 end
 
--- DB 실패가 확정된 경우에만 CONFIRMING 예약도 반환한다.
-if status ~= 'ACTIVE' and not (status == 'CONFIRMING' and ARGV[2] == 'FAILED') then
+if cancelled then
+    if (status ~= 'CONFIRMED' and status ~= 'CONFIRMING')
+            or redis.call('HGET', reservationKey, 'refund_pending') ~= '1' then
+        return -4
+    end
+elseif status ~= 'ACTIVE' and not (status == 'CONFIRMING' and ARGV[2] == 'FAILED') then
     return -4
 end
 
@@ -84,22 +89,17 @@ if not productId
     local stockType = redis.call('TYPE', stockKey).ok
 
     if stockType == 'none' then
-        return -2
-    end
+        -- 취소 커밋 이후 누락된 키는 다음 결제에서 DB 재고로 초기화한다.
+        if not cancelled then return -2 end
+    else
+        if stockType ~= 'string' then return -5 end
 
-    if stockType ~= 'string' then
-        return -5
-    end
-
-    local stockText = redis.call('GET', stockKey)
-    local stock = tonumber(stockText)
-
-    if (stockText ~= '0'
-        and not string.match(stockText, '^[1-9]%d*$'))
-        or not stock
-        or stock > 2147483647
-        or stock + quantity > 2147483647 then
-        return -5
+        local stockText = redis.call('GET', stockKey)
+        local stock = tonumber(stockText)
+        if (stockText ~= '0' and not string.match(stockText, '^[1-9]%d*$'))
+                or not stock or stock > 2147483647 or stock + quantity > 2147483647 then
+            return -5
+        end
     end
 end
 
@@ -110,9 +110,11 @@ end
 
 -- 전체 검증 후 재고 반환
 for i = 2, #KEYS do
-    redis.call('INCRBY', KEYS[i], ARGV[i + 1])
+    if redis.call('EXISTS', KEYS[i]) == 1 then
+        redis.call('INCRBY', KEYS[i], ARGV[i + 1])
+    end
 end
 
-redis.call('HSET', reservationKey, 'status', 'RELEASED')
+redis.call('HSET', reservationKey, 'status', finalStatus)
 
 return 1

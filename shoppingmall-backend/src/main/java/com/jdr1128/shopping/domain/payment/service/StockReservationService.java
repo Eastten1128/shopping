@@ -164,15 +164,39 @@ public class StockReservationService {
     }
 
     //결제 released
+    public boolean hasPendingCancellation(Long payId) {
+        Object status = redisTemplate.opsForHash().get("reservation:" + payId, "status");
+        return ("CONFIRMED".equals(status) || "CONFIRMING".equals(status))
+                && hasCancellationIntent(payId);
+    }
+
+    void prepareCancellation(Long payId) {
+        String key = "reservation:" + payId;
+        Object status = redisTemplate.opsForHash().get(key, "status");
+        if (!"CONFIRMED".equals(status) && !"CONFIRMING".equals(status)) {
+            throw new IllegalStateException("취소할 재고 예약을 확인할 수 없습니다.");
+        }
+        // 이미 취소된 과거 결제와 이번 흐름에서 시작한 취소를 구분한다.
+        redisTemplate.opsForHash().put(key, "refund_pending", "1");
+    }
+
+    private boolean hasCancellationIntent(Long payId) {
+        return "1".equals(redisTemplate.opsForHash().get("reservation:" + payId, "refund_pending"));
+    }
+
     public boolean release(Long paymentId){
-        return release(paymentId, false);
+        return release(paymentId, "ROLLBACK");
     }
 
     boolean releaseFailedPayment(Long paymentId) {
-        return release(paymentId, true);
+        return release(paymentId, "FAILED");
     }
 
-    private boolean release(Long paymentId, boolean failedPayment) {
+    void releaseCancelledPayment(Long paymentId) {
+        if (hasCancellationIntent(paymentId)) release(paymentId, "CANCELLED");
+    }
+
+    private boolean release(Long paymentId, String reason) {
          if (paymentId == null || paymentId <=0){
              throw new IllegalArgumentException("잘못된 결제 ID");
          }
@@ -194,7 +218,7 @@ public class StockReservationService {
         keys.add(reservationKey);
         List<String> args = new ArrayList<>();
         args.add(itemsText);
-        args.add(failedPayment ? "FAILED" : "ROLLBACK");
+        args.add(reason);
 
         // itemsText 상품별로 분리
         // limit: -1 -> 잘못된 끝 구분자 검증을 위해 사용

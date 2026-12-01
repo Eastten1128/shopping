@@ -46,6 +46,8 @@ class PaymentServiceTest {
     @Mock private PaymentRepository paymentRepository;
     @Mock private OrderRepository orderRepository;
     @Mock private OrderProductRepository orderProductRepository;
+    @Mock private com.jdr1128.shopping.domain.product.repository.ProductRepository productRepository;
+    @Mock private StockReservationService stockReservationService;
     @InjectMocks private PaymentService paymentService;
 
     private Order order;
@@ -61,6 +63,7 @@ class PaymentServiceTest {
         Member seller = new Member("seller", "encoded-password", "seller@test.com", Role.SELLER);
         // 주문 생성에서 2개를 이미 차감한 상태: 원래 재고 10개, 현재 재고 8개.
         product = new Product(new Category("category"), seller, "product", 30000, 8, ProductStatus.SELLING);
+        ReflectionTestUtils.setField(product, "productId", 1L);
         orderProducts = List.of(new OrderProduct(order, product, "product", 2, 30000));
     }
 
@@ -123,10 +126,11 @@ class PaymentServiceTest {
     }
     @Test
     @DisplayName("완료된 결제 취소는 주문도 취소하고 재고를 한 번만 복구한다")
-    void cancelPayment_successAndRejectRepeatedCancel() {
+    void cancelPayment_successAndAcceptRepeatedCancel() {
         Payment payment = completedPayment();
-        when(paymentRepository.findByPayIdAndOrder_Member_MemberId(PAY_ID, MEMBER_ID))
+        when(paymentRepository.findMyPaymentForUpdate(MEMBER_ID, PAY_ID))
                 .thenReturn(Optional.of(payment));
+        when(productRepository.findProductForUpdate(1L)).thenReturn(Optional.of(product));
         when(orderProductRepository.findByOrder_OrderId(ORDER_ID)).thenReturn(orderProducts);
 
         PaymentResponse response = paymentService.cancelPayment(MEMBER_ID, PAY_ID);
@@ -137,8 +141,8 @@ class PaymentServiceTest {
         assertThat(response.getOrderStatus()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(product.getStock()).isEqualTo(10);
 
-        assertThatThrownBy(() -> paymentService.cancelPayment(MEMBER_ID, PAY_ID))
-                .isInstanceOf(PaymentCancelException.class);
+        assertThat(paymentService.cancelPayment(MEMBER_ID, PAY_ID).getPayStatus())
+                .isEqualTo(PaymentStatus.CANCELLED);
         assertThat(product.getStock()).isEqualTo(10);
         verify(orderProductRepository, times(1)).findByOrder_OrderId(ORDER_ID);
     }
@@ -205,7 +209,7 @@ class PaymentServiceTest {
         payment.fail();
         order.fail();
         product.increaseStock(2);
-        when(paymentRepository.findByPayIdAndOrder_Member_MemberId(PAY_ID, MEMBER_ID))
+        when(paymentRepository.findMyPaymentForUpdate(MEMBER_ID, PAY_ID))
                 .thenReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> paymentService.cancelPayment(MEMBER_ID, PAY_ID))
@@ -220,7 +224,7 @@ class PaymentServiceTest {
     @Test
     @DisplayName("다른 회원의 결제는 취소할 수 없다")
     void cancelPayment_rejectOtherMembersPayment() {
-        when(paymentRepository.findByPayIdAndOrder_Member_MemberId(PAY_ID, MEMBER_ID))
+        when(paymentRepository.findMyPaymentForUpdate(MEMBER_ID, PAY_ID))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> paymentService.cancelPayment(MEMBER_ID, PAY_ID))

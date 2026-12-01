@@ -113,7 +113,7 @@ public class PaymentController {
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long payId
     ) {
-        PaymentResponse response = paymentService.cancelPayment(
+        PaymentResponse response = paymentFacade.cancelPayment(
                 userDetails.getMemberId(),
                 payId
         );

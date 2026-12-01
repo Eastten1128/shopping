@@ -207,7 +207,9 @@ public class ProductService {
         Long id = product.getProductId();
         if (!payments.findOtherPaymentsForStock(id, null, PaymentStatus.READY).isEmpty()
                 || payments.findOtherPaymentsForStock(id, null, PaymentStatus.FAILED)
-                        .stream().anyMatch(reservations::hasUnreleasedReservation)) {
+                        .stream().anyMatch(reservations::hasUnreleasedReservation)
+                || payments.findOtherPaymentsForStock(id, null, PaymentStatus.CANCELLED)
+                        .stream().anyMatch(reservations::hasPendingCancellation)) {
             throw new BusinessException(ErrorCode.PRODUCT_CHANGE_CONFLICT);
         }
         reservations.invalidateAvailableStock(id);

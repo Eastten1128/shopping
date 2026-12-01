@@ -21,6 +21,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.jdr1128.shopping.global.security.CustomUserDetails;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -42,6 +45,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -65,10 +72,12 @@ import static org.mockito.Mockito.doThrow;
         "spring.data.redis.connect-timeout=2s"
 })
 @ActiveProfiles("test")
+@AutoConfigureMockMvc
 public class PaymentFlowIntegrationTest {
 
     @Autowired private com.jdr1128.shopping.domain.product.service.ProductService productService;
     @Autowired private PaymentReservationCleanupScheduler cleanupScheduler;
+    @Autowired private MockMvc mvc;
     @Autowired private PaymentFacade paymentFacade;
     @Autowired private PaymentService paymentService;
     @Autowired private StringRedisTemplate redisTemplate;
@@ -87,6 +96,7 @@ public class PaymentFlowIntegrationTest {
     private final Set<String> redisKeys = ConcurrentHashMap.newKeySet();
     private TransactionTemplate tx;
     private Fixture fixture;
+    private Long extraOrderId;
     private PaymentRequest request;
 
     @BeforeEach
@@ -143,6 +153,11 @@ public class PaymentFlowIntegrationTest {
             if (fixture != null) {
                 // 실제 커밋을 했으므로 외래 키 순서대로 자신이 만든 행만 삭제한다.
                 tx.executeWithoutResult(status -> {
+                    if (extraOrderId != null) {
+                        jdbc.update("delete from payments where order_id = ?", extraOrderId);
+                        jdbc.update("delete from order_products where order_id = ?", extraOrderId);
+                        jdbc.update("delete from orders where order_id = ?", extraOrderId);
+                    }
                     jdbc.update("delete from payments where order_id = ?", fixture.orderId());
                     jdbc.update("delete from order_products where order_id = ?", fixture.orderId());
                     jdbc.update("delete from orders where order_id = ?", fixture.orderId());
@@ -550,6 +565,75 @@ public class PaymentFlowIntegrationTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void refundApiRestoresInventoryOnlyOnce() throws Exception {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.confirmPayment(fixture.buyerId(), payId);
+        assertCompleted(payId);
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            refundViaApi(payId);
+            assertDbStocks(10, 5);
+            assertRedisStocks("10", "5");
+            assertReservation(payId, "REFUNDED");
+            assertPaymentStatus(payId, PaymentStatus.CANCELLED);
+            assertOrderStatus(OrderStatus.CANCELLED);
+        }
+    }
+
+    @Test
+    void refundApiPreservesAnotherOrdersReservation() throws Exception {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.confirmPayment(fixture.buyerId(), payId);
+        extraOrderId = tx.execute(transaction -> {
+            var buyer = memberRepository.getReferenceById(fixture.buyerId());
+            var product = productRepository.getReferenceById(fixture.productAId());
+            var order = orderRepository.save(new Order(buyer, "구매자", "010-0000-0000", "주소", "", "", 3000));
+            orderProductRepository.save(new OrderProduct(order, product, "상품 A", 3, 1000));
+            return order.getOrderId();
+        });
+        Long otherPayId = paymentFacade.createPayment(fixture.buyerId(), extraOrderId, request).getPayId();
+        assertRedisStocks("5", "2");
+
+        refundViaApi(payId);
+        refundViaApi(payId);
+        assertDbStocks(10, 5);
+        assertRedisStocks("7", "5");
+        assertPaymentStatus(otherPayId, PaymentStatus.READY);
+        assertThat(redisTemplate.opsForHash().get(reservationKey(otherPayId), "status")).isEqualTo("ACTIVE");
+
+        paymentFacade.confirmPayment(fixture.buyerId(), otherPayId);
+        assertDbStocks(7, 5);
+        assertRedisStocks("7", "5");
+    }
+
+    @Test
+    void retryingRefundAfterRedisFailureDoesNotRestoreDbStockTwice() throws Exception {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.confirmPayment(fixture.buyerId(), payId);
+        doThrow(new IllegalStateException("테스트용 취소 재고 반환 실패"))
+                .doCallRealMethod().when(stockReservationService).releaseCancelledPayment(payId);
+
+        assertThatThrownBy(() -> paymentFacade.cancelPayment(fixture.buyerId(), payId))
+                .hasMessage("테스트용 취소 재고 반환 실패");
+        assertDbStocks(10, 5);
+        assertRedisStocks("8", "2");
+        assertPaymentStatus(payId, PaymentStatus.CANCELLED);
+
+        refundViaApi(payId);
+        assertDbStocks(10, 5);
+        assertRedisStocks("10", "5");
+        assertReservation(payId, "REFUNDED");
+    }
+
+    private void refundViaApi(Long payId) throws Exception {
+        var buyer = memberRepository.findById(fixture.buyerId()).orElseThrow();
+        mvc.perform(patch("/api/payments/{payId}/cancel", payId).with(user(new CustomUserDetails(buyer))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payStatus").value("CANCELLED"))
+                .andExpect(jsonPath("$.orderStatus").value("CANCELLED"));
     }
 
     private PaymentResponse createReservedPayment() {
