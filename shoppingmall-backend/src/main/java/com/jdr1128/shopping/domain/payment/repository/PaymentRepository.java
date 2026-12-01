@@ -24,7 +24,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
 
     //같은 결제(사용자가 같은 주문 정보로 결제 요청을 여러번 보냄 등) 요청이 동시에 상태를 바꾸지 못하도록
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Lock(LockModeType.PESSIMISTIC_WRITE) //비관적 락
     @Query("""
             select p
             from Payment p

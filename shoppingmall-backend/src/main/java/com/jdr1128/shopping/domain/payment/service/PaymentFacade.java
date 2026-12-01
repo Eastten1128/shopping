@@ -58,7 +58,7 @@ public class PaymentFacade {
             Long orderId,
             PaymentRequest request
     ) {
-        //기존 서비스에서 주문 소유자 상태 검증 및 결제 생성
+        //기존 서비스에서 주문 소유자 상태 검증 및 결제 생성 - DB 단
         PaymentResponse response = paymentService.createPayment(memberId, orderId, request);
 
         //DB에 저장된 주문 상품으로 예약 목록 생성
@@ -79,7 +79,7 @@ public class PaymentFacade {
         // Redis 호출 전에 DB 롧백 시 정리할 작업 등록
         registerRollbackCleanup(paymentId);
 
-        //Redis 예약
+        //Redis 단애서 예약
         stockReservationService.reserve(paymentId, items);
         return response;
     }

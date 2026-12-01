@@ -105,11 +105,11 @@ public class PaymentService {
     @Transactional
     public PaymentResponse confirmPayment(Long memberId, Long paymentId) {
 
-        // 결제 행 잠금
+        // 결제 행 Lock 걸고 결제행 찾기
         Payment payment = paymentRepository.findMyPaymentForUpdate(memberId, paymentId)
                 .orElseThrow(PaymentNotFoundException::new);
 
-        // DB 주문 상품을 합산 정렬
+        // 결제 내 주문 상품을 합산 정렬
         Map<Long, Integer> quantities = new TreeMap<>();
 
         List<OrderProduct> orderProducts = orderProductRepository
@@ -166,8 +166,6 @@ public class PaymentService {
 
         // 실제 DB 커밋 이후 Redis 확정 반영
         registerConfirmAfterCommit(paymentId, canonicalItems);
-
-
         return PaymentResponse.from(payment);
     }
 
