@@ -248,6 +248,12 @@ public class PaymentService {
         payment.getOrder().cancel();
     }
 
+    public Long getMyPaymentId(Long memberId, Long orderId) {
+        return paymentRepository.findByOrder_OrderIdAndOrder_Member_MemberId(orderId, memberId)
+                .map(Payment::getPayId)
+                .orElseThrow(PaymentNotFoundException::new);
+    }
+
     //결제 정보 조회
     public PaymentResponse getPayment(
             Long memberId,

@@ -94,6 +94,13 @@ public class PaymentController {
     }
 
     //결제 조회
+    @GetMapping("/api/orders/{orderId}/payment")
+    public java.util.Map<String, Long> getOrderPayment(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @PathVariable Long orderId) {
+        return java.util.Map.of("payId", paymentService.getMyPaymentId(userDetails.getMemberId(), orderId));
+    }
+
     @GetMapping("/api/payments/{payId}")
     public ResponseEntity<PaymentResponse> getPayment(
             @AuthenticationPrincipal CustomUserDetails userDetails,

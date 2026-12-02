@@ -91,3 +91,79 @@ test('배송 정보 제출, 카드 검증, 확정 응답 오류 후 같은 결�
         await server.close();
     }
 });
+
+test('주문 상세에서 완료 결제 취소 및 응답 오류 후 상태 확인', async () => {
+    const server = await createServer({
+        root: fileURLToPath(new URL('..', import.meta.url)),
+        configFile: false, plugins: [react()], server: { host: '127.0.0.1', port: 0 },
+    });
+    let browser;
+    try {
+        await server.listen();
+        browser = await chromium.launch({ channel: 'msedge', headless: true });
+        for (const responseLost of [false, true]) {
+            const page = await browser.newPage();
+            const order = { orderId: 7, memberId: 1, orderDate: '2026-01-01T12:00:00',
+                orderStatus: 'PAID', totalOrderPrice: 8000, orderProducts: [] };
+            let patches = 0;
+            let lookups = 0;
+            let orderReads = 0;
+            const responseGate = Promise.withResolvers();
+            try {
+                await page.route(url => url.pathname.startsWith('/api/'), async route => {
+                    const path = new URL(route.request().url()).pathname;
+                    const send = (json, status = 200) => route.fulfill({ json, status });
+                    switch (path) {
+                        case '/api/members/refresh':
+                            return send({ accessToken: 'test', memberId: 1, loginId: 'buyer', role: 'USER' });
+                        case '/api/orders/7':
+                            orderReads++;
+                            return send(order);
+                        case '/api/orders/7/payment':
+                            lookups++;
+                            return send({ payId: 8 });
+                        case '/api/payments/8/cancel':
+                            assert.equal(route.request().method(), 'PATCH');
+                            patches++;
+                            await responseGate.promise;
+                            order.orderStatus = 'CANCELLED';
+                            return responseLost
+                                ? send({ message: 'Redis 반환 실패' }, 500)
+                                : send({ orderStatus: order.orderStatus, payStatus: 'CANCELLED' });
+                        default:
+                            return send({}, 404);
+                    }
+                });
+                await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/orders/7`);
+                page.once('dialog', dialog => dialog.dismiss());
+                await page.getByRole('button', { name: '결제 취소', exact: true }).click();
+                assert.equal(lookups, 0);
+                const initialOrderReads = orderReads;
+
+                page.once('dialog', dialog => dialog.accept());
+                const request = page.waitForRequest('**/api/payments/8/cancel');
+                await page.getByRole('button', { name: '결제 취소', exact: true }).click();
+                await request;
+                const pending = page.getByRole('button', { name: '취소 처리 중…' });
+                assert.equal(await pending.isDisabled(), true);
+                await pending.evaluate(button => button.click());
+                responseGate.resolve();
+                await page.getByRole('status').getByText('결제가 취소되었습니다.').waitFor();
+                await page.getByText('주문 상태: CANCELLED').waitFor();
+                assert.equal(await page.getByRole('button', { name: '결제 취소', exact: true }).count(), 0);
+                assert.equal(lookups, 1);
+                assert.equal(patches, 1);
+                assert.equal(orderReads - initialOrderReads, responseLost ? 1 : 0);
+                await page.reload();
+                await page.getByText('주문 상태: CANCELLED').waitFor();
+                assert.equal(await page.getByRole('button', { name: '결제 취소', exact: true }).count(), 0);
+            } finally {
+                responseGate.resolve();
+                await page.close();
+            }
+        }
+    } finally {
+        await browser?.close();
+        await server.close();
+    }
+});

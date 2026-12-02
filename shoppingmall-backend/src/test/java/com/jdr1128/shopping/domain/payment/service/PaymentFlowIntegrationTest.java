@@ -46,6 +46,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -626,6 +627,22 @@ public class PaymentFlowIntegrationTest {
         assertDbStocks(10, 5);
         assertRedisStocks("10", "5");
         assertReservation(payId, "REFUNDED");
+    }
+
+    @Test
+    void paymentIdLookupReturnsOnlyTheOwnersPayment() throws Exception {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.confirmPayment(fixture.buyerId(), payId);
+        var buyer = memberRepository.findById(fixture.buyerId()).orElseThrow();
+        var otherMember = memberRepository.findById(fixture.sellerId()).orElseThrow();
+
+        mvc.perform(get("/api/orders/{orderId}/payment", fixture.orderId())
+                        .with(user(new CustomUserDetails(buyer))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payId").value(payId.intValue()));
+        mvc.perform(get("/api/orders/{orderId}/payment", fixture.orderId())
+                        .with(user(new CustomUserDetails(otherMember))))
+                .andExpect(status().isNotFound());
     }
 
     private void refundViaApi(Long payId) throws Exception {

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import axios from 'axios';
 
 import { getMyOrder } from '../api/orderApi';
+import { cancelCompletedPayment, getOrderPaymentId } from '../api/paymentApi';
 import OrderProductsTable from '../components/OrderProductsTable';
 import type { OrderResponse } from '../types/order';
 
@@ -12,6 +13,36 @@ function OrderDetail({ orderId, payment }: { orderId: number; payment: boolean }
     const [order, setOrder] = useState<OrderResponse | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [errorMessage, setErrorMessage] = useState('');
+
+    const cancelling = useRef(false);
+    const [pending, setPending] = useState(false);
+    const [cancelError, setCancelError] = useState('');
+    const [cancelled, setCancelled] = useState(false);
+
+    async function cancelPayment() {
+        if (cancelling.current || !window.confirm('완료된 결제를 취소하시겠습니까?')) return;
+        cancelling.current = true;
+        setPending(true);
+        setCancelError('');
+        try {
+            const payId = await getOrderPaymentId(orderId);
+            await cancelCompletedPayment(payId);
+            setOrder(current => current && { ...current, orderStatus: 'CANCELLED' });
+            setCancelled(true);
+        } catch (cause) {
+            const latest = await getMyOrder(orderId).catch(() => null);
+            if (latest) setOrder(latest);
+            if (latest?.orderStatus === 'CANCELLED') {
+                setCancelled(true);
+            } else {
+                setCancelError(axios.isAxiosError(cause) && cause.response?.data?.message
+                    || '결제를 취소하지 못했습니다. 다시 시도해 주세요.');
+            }
+        } finally {
+            cancelling.current = false;
+            setPending(false);
+        }
+    }
 
     useEffect(() => {
         let isActive = true;
@@ -46,6 +77,13 @@ function OrderDetail({ orderId, payment }: { orderId: number; payment: boolean }
             <OrderProductsTable items={order.orderProducts} />
             <h2>총 가격: {order.totalOrderPrice.toLocaleString()}원</h2>
             {order.orderStatus === 'ORDERED' && <p><Link to={`/orders/${orderId}/payment`}>결제</Link></p>}
+            {order.orderStatus === 'PAID' && <p>
+                <button type="button" disabled={pending} onClick={() => void cancelPayment()}>
+                    {pending ? '취소 처리 중…' : '결제 취소'}
+                </button>
+            </p>}
+            {cancelled && <p role="status">결제가 취소되었습니다.</p>}
+            {cancelError && <p role="alert">{cancelError}</p>}
             <Link to="/orders">내 주문 내역</Link>
         </div>
     );

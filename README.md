@@ -547,6 +547,7 @@ GET /api/seller/products?includeStopped=true
 | POST | `/api/payments/{payId}/confirm` | 결제 확정, DB 재고 차감 및 주문 PAID 처리 | USER, SELLER, ADMIN |
 | POST | `/api/payments/{payId}/fail` | 결제 실패 처리 및 Redis 예약 수량 반환 | USER, SELLER, ADMIN |
 | GET | `/api/payments/{payId}` | 내 결제 정보 조회 | USER, SELLER, ADMIN |
+| GET | `/api/orders/{orderId}/payment` | 내 주문의 결제 ID 조회 | USER, SELLER, ADMIN |
 | PATCH | `/api/payments/{payId}/cancel` | 완료된 내 결제 취소 및 DB·Redis 재고 복구 | USER, SELLER, ADMIN |
 
 결제 생성 요청 예시:
