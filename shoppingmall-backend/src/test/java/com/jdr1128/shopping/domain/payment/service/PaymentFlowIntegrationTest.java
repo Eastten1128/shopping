@@ -720,6 +720,110 @@ public class PaymentFlowIntegrationTest {
         return paymentFacade.createPayment(fixture.buyerId(), extraOrderId, request).getPayId();
     }
 
+    @Test
+    void cleanupFinalizesCommittedPaymentWithoutConfirmApiRetry() {
+        Long payId = confirmWithRedisFailure();
+
+        cleanupScheduler.cleanup();
+        cleanupScheduler.cleanup();
+
+        assertCompleted(payId);
+    }
+
+    @Test
+    void cancellationWaitsForConfirmationRecoveryAndRestoresInventoryOnce() throws Exception {
+        Long payId = confirmWithRedisFailure();
+        CountDownLatch recoveryAtRedis = new CountDownLatch(1);
+        CountDownLatch allowRecovery = new CountDownLatch(1);
+        CountDownLatch cancelStarted = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            recoveryAtRedis.countDown();
+            assertThat(allowRecovery.await(5, TimeUnit.SECONDS)).isTrue();
+            return invocation.callRealMethod();
+        }).when(stockReservationService).completeConfirm(eq(payId), anyString());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> cleanup = executor.submit(cleanupScheduler::cleanup);
+            assertThat(recoveryAtRedis.await(5, TimeUnit.SECONDS)).isTrue();
+            Future<?> cancel = executor.submit(() -> {
+                cancelStarted.countDown();
+                paymentFacade.cancelPayment(fixture.buyerId(), payId);
+            });
+            assertThat(cancelStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThatThrownBy(() -> cancel.get(200, TimeUnit.MILLISECONDS))
+                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
+
+            allowRecovery.countDown();
+            cleanup.get(10, TimeUnit.SECONDS);
+            cancel.get(10, TimeUnit.SECONDS);
+        } finally {
+            allowRecovery.countDown();
+            executor.shutdownNow();
+        }
+        cleanupScheduler.cleanup();
+        assertRefunded(payId);
+    }
+
+    @Test
+    void confirmationRecoveryRechecksStatusWhenCancellationCommitsFirst() throws Exception {
+        Long payId = confirmWithRedisFailure();
+        CountDownLatch cancellationAtRedis = new CountDownLatch(1);
+        CountDownLatch allowCancellation = new CountDownLatch(1);
+        CountDownLatch recoverySawReservation = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            cancellationAtRedis.countDown();
+            assertThat(allowCancellation.await(5, TimeUnit.SECONDS)).isTrue();
+            return invocation.callRealMethod();
+        }).when(stockReservationService).prepareCancellation(payId);
+        doAnswer(invocation -> {
+            Object confirming = invocation.callRealMethod();
+            recoverySawReservation.countDown();
+            return confirming;
+        }).when(stockReservationService).isConfirming(payId);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> cancel = executor.submit(() -> paymentFacade.cancelPayment(fixture.buyerId(), payId));
+            assertThat(cancellationAtRedis.await(5, TimeUnit.SECONDS)).isTrue();
+            Future<?> cleanup = executor.submit(cleanupScheduler::cleanup);
+            assertThat(recoverySawReservation.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThatThrownBy(() -> cleanup.get(200, TimeUnit.MILLISECONDS))
+                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
+
+            allowCancellation.countDown();
+            cancel.get(10, TimeUnit.SECONDS);
+            cleanup.get(10, TimeUnit.SECONDS);
+        } finally {
+            allowCancellation.countDown();
+            executor.shutdownNow();
+        }
+        assertRefunded(payId);
+        org.mockito.Mockito.verify(stockReservationService, org.mockito.Mockito.times(1))
+                .completeConfirm(eq(payId), anyString());
+    }
+
+    private Long confirmWithRedisFailure() {
+        Long payId = createReservedPayment().getPayId();
+        doThrow(new IllegalStateException("테스트용 Redis 확정 실패"))
+                .doCallRealMethod().when(stockReservationService).completeConfirm(eq(payId), anyString());
+        paymentFacade.confirmPayment(fixture.buyerId(), payId);
+        assertPaymentStatus(payId, PaymentStatus.COMPLETE);
+        assertOrderStatus(OrderStatus.PAID);
+        assertDbStocks(8, 2);
+        assertRedisStocks("8", "2");
+        assertReservation(payId, "CONFIRMING");
+        return payId;
+    }
+
+    private void assertRefunded(Long payId) {
+        assertPaymentStatus(payId, PaymentStatus.CANCELLED);
+        assertOrderStatus(OrderStatus.CANCELLED);
+        assertDbStocks(10, 5);
+        assertRedisStocks("10", "5");
+        assertReservation(payId, "REFUNDED");
+    }
+
     private void refundViaApi(Long payId) throws Exception {
         var buyer = memberRepository.findById(fixture.buyerId()).orElseThrow();
         mvc.perform(patch("/api/payments/{payId}/cancel", payId).with(user(new CustomUserDetails(buyer))))

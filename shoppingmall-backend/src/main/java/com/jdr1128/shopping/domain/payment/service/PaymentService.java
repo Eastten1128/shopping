@@ -127,31 +127,8 @@ public class PaymentService {
             throw new BusinessException(ErrorCode.PAYMENT_EXPIRED);
         }
 
-        // 결제 내 주문 상품을 합산 정렬
-        Map<Long, Integer> quantities = new TreeMap<>();
-
-        List<OrderProduct> orderProducts = orderProductRepository
-                .findByOrder_OrderId(payment.getOrder().getOrderId());
-
-        for (OrderProduct item : orderProducts) {
-            if (item.getAmount() <= 0 ){
-                throw new IllegalStateException("잘못된 주문 수량");
-            }
-
-            quantities.merge(
-                    item.getProduct().getProductId(),
-                    item.getAmount(),
-                    Math::addExact
-            );
-        }
-
-        if (quantities.isEmpty()) {
-            throw new IllegalStateException("확정할 주문 상품이 없습니다.");
-        }
-
-        String canonicalItems = quantities.entrySet().stream()
-                .map(entry -> entry.getKey() + ":" + entry.getValue())
-                .collect(Collectors.joining(","));
+        Map<Long, Integer> quantities = orderQuantities(payment.getOrder().getOrderId());
+        String canonicalItems = canonicalItems(quantities);
 
         // 3. 이미 DB 확정된 결제는 다시 차감하지 않음
         if (payment.isComplete()) {
@@ -185,6 +162,46 @@ public class PaymentService {
         // 실제 DB 커밋 이후 Redis 확정 반영
         registerConfirmAfterCommit(paymentId, canonicalItems);
         return PaymentResponse.from(payment);
+    }
+
+    @Transactional
+    public void retryConfirmation(Long payId) {
+        if (!stockReservationService.isConfirming(payId)) return;
+        var payment = paymentRepository.findPaymentForUpdate(payId).orElse(null);
+        if (payment == null || !payment.isComplete() || !stockReservationService.isConfirming(payId)) return;
+        stockReservationService.completeConfirm(payId, canonicalItems(orderQuantities(payment.getOrder().getOrderId())));
+    }
+
+    private Map<Long, Integer> orderQuantities(Long orderId) {
+        // 결제 내 주문 상품을 합산 정렬
+        Map<Long, Integer> quantities = new TreeMap<>();
+
+        List<OrderProduct> orderProducts = orderProductRepository
+                .findByOrder_OrderId(orderId);
+
+        for (OrderProduct item : orderProducts) {
+            if (item.getAmount() <= 0 ){
+                throw new IllegalStateException("잘못된 주문 수량");
+            }
+
+            quantities.merge(
+                    item.getProduct().getProductId(),
+                    item.getAmount(),
+                    Math::addExact
+            );
+        }
+
+        if (quantities.isEmpty()) {
+            throw new IllegalStateException("확정할 주문 상품이 없습니다.");
+        }
+
+        return quantities;
+    }
+
+    private String canonicalItems(Map<Long, Integer> quantities) {
+        return quantities.entrySet().stream()
+                .map(entry -> entry.getKey() + ":" + entry.getValue())
+                .collect(Collectors.joining(","));
     }
 
     //Ready 결제 -> FAILED 전환

@@ -60,6 +60,10 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             @Param("payId") Long payId
     );
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Payment p where p.payId = :payId")
+    Optional<Payment> findPaymentForUpdate(@Param("payId") Long payId);
+
     Optional<Payment> findByPayIdAndOrder_Member_MemberId(
             Long paymentId,
             Long memberId

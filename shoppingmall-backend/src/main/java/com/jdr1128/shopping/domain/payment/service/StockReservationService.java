@@ -279,6 +279,10 @@ public class StockReservationService {
         );
     }
 
+    boolean isConfirming(Long payId) {
+        return "CONFIRMING".equals(redisTemplate.opsForHash().get("reservation:" + payId, "status"));
+    }
+
     //CONFIRMING -> CONFIRMED
     public void completeConfirm(Long paymentId, String canonicalItems) {
         executeConfirmScript(

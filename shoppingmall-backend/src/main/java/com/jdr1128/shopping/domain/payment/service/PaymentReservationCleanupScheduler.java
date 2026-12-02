@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.function.Consumer;
 
 @Component
 public class PaymentReservationCleanupScheduler {
@@ -28,12 +29,13 @@ public class PaymentReservationCleanupScheduler {
     @Scheduled(fixedDelayString = "${payment.reservation-cleanup-delay-ms:60000}",
             initialDelayString = "${payment.reservation-cleanup-delay-ms:60000}")
     public void cleanup() {
-        retryReservationReturns(PaymentStatus.FAILED);
-        retryReservationReturns(PaymentStatus.CANCELLED);
+        retryPayments(PaymentStatus.FAILED, this::releaseReservation);
+        retryPayments(PaymentStatus.CANCELLED, this::releaseCancelledReservation);
+        retryPayments(PaymentStatus.COMPLETE, paymentService::retryConfirmation);
         expireReadyPayments();
     }
 
-    private void retryReservationReturns(PaymentStatus status) {
+    private void retryPayments(PaymentStatus status, Consumer<Long> retry) {
         long afterId = 0;
         while (true) {
             var paymentIds = payments.findPaymentIdsByStatus(status, afterId, BATCH);
@@ -41,17 +43,17 @@ public class PaymentReservationCleanupScheduler {
             for (Long payId : paymentIds) {
                 afterId = payId;
                 try {
-                    if (status == PaymentStatus.CANCELLED) {
-                        if (reservations.hasPendingCancellation(payId)) {
-                            reservations.releaseCancelledPayment(payId);
-                        }
-                    } else {
-                        releaseReservation(payId);
-                    }
+                    retry.accept(payId);
                 } catch (RuntimeException e) {
-                    log.warn("결제 예약 반환 재시도 실패: paymentId={}", payId, e);
+                    log.warn("결제 예약 재처리 실패: paymentId={}, status={}", payId, status, e);
                 }
             }
+        }
+    }
+
+    private void releaseCancelledReservation(Long payId) {
+        if (reservations.hasPendingCancellation(payId)) {
+            reservations.releaseCancelledPayment(payId);
         }
     }
 

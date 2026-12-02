@@ -697,3 +697,5 @@ GET /api/seller/products?includeStopped=true
 결제 화면에서 **결제취소**를 누르면 `PATCH /api/orders/{orderId}/cancel`로 주문을 취소합니다. 결제 예약이 이미 만들어졌다면 주문은 `CANCELLED`, 미확정 결제는 `FAILED`로 기록하고 Redis 예약량을 반환합니다.
 
 완료된 결제 취소는 DB 실재고와 결제·주문 상태를 먼저 커밋합니다. Redis에서는 해당 결제의 수량만 가용 재고에 더하고 예약 상태를 `REFUNDED`로 변경합니다. 같은 취소를 다시 호출해도 재고를 두 번 반환하지 않습니다. DB 커밋 뒤 Redis 반영이 실패하면 같은 취소 요청이나 정리 작업(기본 1분 주기)이 반환을 재시도합니다. 정리 작업은 DB에서 `CANCELLED`인 결제 중 Redis에 반환 대기 표시가 있는 건을 처리합니다.
+
+결제 확정 후 Redis 반영이 실패하면, 정리 작업이 DB에서 `COMPLETE`이고 Redis에서 `CONFIRMING`인 건을 찾아 `CONFIRMED`로 변경합니다. 정리 작업은 취소와 같은 결제 행 잠금을 사용하며, 재고 수량은 확정 트랜잭션에서 한 번만 차감합니다.
