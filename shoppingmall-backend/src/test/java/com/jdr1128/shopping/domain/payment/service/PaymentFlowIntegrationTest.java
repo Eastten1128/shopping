@@ -588,14 +588,7 @@ public class PaymentFlowIntegrationTest {
     void refundApiPreservesAnotherOrdersReservation() throws Exception {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.confirmPayment(fixture.buyerId(), payId);
-        extraOrderId = tx.execute(transaction -> {
-            var buyer = memberRepository.getReferenceById(fixture.buyerId());
-            var product = productRepository.getReferenceById(fixture.productAId());
-            var order = orderRepository.save(new Order(buyer, "구매자", "010-0000-0000", "주소", "", "", 3000));
-            orderProductRepository.save(new OrderProduct(order, product, "상품 A", 3, 1000));
-            return order.getOrderId();
-        });
-        Long otherPayId = paymentFacade.createPayment(fixture.buyerId(), extraOrderId, request).getPayId();
+        Long otherPayId = reserveThreeMoreUnits();
         assertRedisStocks("5", "2");
 
         refundViaApi(payId);
@@ -643,6 +636,88 @@ public class PaymentFlowIntegrationTest {
         mvc.perform(get("/api/orders/{orderId}/payment", fixture.orderId())
                         .with(user(new CustomUserDetails(otherMember))))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void cleanupRestoresCancelledPaymentWithoutApiRetryAndPreservesOtherReservation() {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.confirmPayment(fixture.buyerId(), payId);
+        Long otherPayId = reserveThreeMoreUnits();
+        failFirstRefund(payId);
+
+        assertPaymentStatus(payId, PaymentStatus.CANCELLED);
+        assertOrderStatus(OrderStatus.CANCELLED);
+        assertDbStocks(10, 5);
+        assertRedisStocks("5", "2");
+
+        cleanupScheduler.cleanup();
+        cleanupScheduler.cleanup();
+
+        assertDbStocks(10, 5);
+        assertRedisStocks("7", "5");
+        assertReservation(payId, "REFUNDED");
+        assertPaymentStatus(otherPayId, PaymentStatus.READY);
+        assertThat(redisTemplate.opsForHash().get(reservationKey(otherPayId), "status")).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void cleanupAndConcurrentApiRetryRefundOnlyOnce() throws Exception {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.confirmPayment(fixture.buyerId(), payId);
+        failFirstRefund(payId);
+
+        var bothReady = new java.util.concurrent.CyclicBarrier(2);
+        doAnswer(invocation -> {
+            bothReady.await(5, TimeUnit.SECONDS);
+            return invocation.callRealMethod();
+        }).when(stockReservationService).releaseCancelledPayment(payId);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> cleanup = executor.submit(cleanupScheduler::cleanup);
+            Future<?> retry = executor.submit(() -> paymentFacade.cancelPayment(fixture.buyerId(), payId));
+            cleanup.get(10, TimeUnit.SECONDS);
+            retry.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertDbStocks(10, 5);
+        assertRedisStocks("10", "5");
+        assertReservation(payId, "REFUNDED");
+    }
+
+    @Test
+    void cleanupSkipsHistoricalCancellationWithoutRefundMarker() {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.confirmPayment(fixture.buyerId(), payId);
+        failFirstRefund(payId);
+        redisTemplate.opsForHash().delete(reservationKey(payId), "refund_pending");
+
+        cleanupScheduler.cleanup();
+
+        assertPaymentStatus(payId, PaymentStatus.CANCELLED);
+        assertDbStocks(10, 5);
+        assertRedisStocks("8", "2");
+        assertReservation(payId, "CONFIRMED");
+    }
+
+    private void failFirstRefund(Long payId) {
+        doThrow(new IllegalStateException("테스트용 취소 재고 반환 실패"))
+                .doCallRealMethod().when(stockReservationService).releaseCancelledPayment(payId);
+        assertThatThrownBy(() -> paymentFacade.cancelPayment(fixture.buyerId(), payId))
+                .hasMessage("테스트용 취소 재고 반환 실패");
+    }
+
+    private Long reserveThreeMoreUnits() {
+        extraOrderId = tx.execute(transaction -> {
+            var buyer = memberRepository.getReferenceById(fixture.buyerId());
+            var product = productRepository.getReferenceById(fixture.productAId());
+            var order = orderRepository.save(new Order(buyer, "구매자", "010-0000-0000", "주소", "", "", 3000));
+            orderProductRepository.save(new OrderProduct(order, product, "상품 A", 3, 1000));
+            return order.getOrderId();
+        });
+        return paymentFacade.createPayment(fixture.buyerId(), extraOrderId, request).getPayId();
     }
 
     private void refundViaApi(Long payId) throws Exception {

@@ -28,19 +28,26 @@ public class PaymentReservationCleanupScheduler {
     @Scheduled(fixedDelayString = "${payment.reservation-cleanup-delay-ms:60000}",
             initialDelayString = "${payment.reservation-cleanup-delay-ms:60000}")
     public void cleanup() {
-        retryFailedReservations();
+        retryReservationReturns(PaymentStatus.FAILED);
+        retryReservationReturns(PaymentStatus.CANCELLED);
         expireReadyPayments();
     }
 
-    private void retryFailedReservations() {
+    private void retryReservationReturns(PaymentStatus status) {
         long afterId = 0;
         while (true) {
-            var paymentIds = payments.findPaymentIdsByStatus(PaymentStatus.FAILED, afterId, BATCH);
+            var paymentIds = payments.findPaymentIdsByStatus(status, afterId, BATCH);
             if (paymentIds.isEmpty()) return;
             for (Long payId : paymentIds) {
                 afterId = payId;
                 try {
-                    releaseReservation(payId);
+                    if (status == PaymentStatus.CANCELLED) {
+                        if (reservations.hasPendingCancellation(payId)) {
+                            reservations.releaseCancelledPayment(payId);
+                        }
+                    } else {
+                        releaseReservation(payId);
+                    }
                 } catch (RuntimeException e) {
                     log.warn("결제 예약 반환 재시도 실패: paymentId={}", payId, e);
                 }
