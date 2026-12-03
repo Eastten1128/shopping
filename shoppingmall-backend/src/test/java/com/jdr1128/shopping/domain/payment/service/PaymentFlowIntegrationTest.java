@@ -824,6 +824,94 @@ public class PaymentFlowIntegrationTest {
         assertReservation(payId, "REFUNDED");
     }
 
+    @Test
+    void inventoryDiagnosticDistinguishesReservationsFromUnexplainedDifferences() throws Exception {
+        Long payId = reserveThreeMoreUnits();
+
+        inventoryDiagnostic()
+                .andExpect(jsonPath("$.dbStock").value(10))
+                .andExpect(jsonPath("$.redisAvailableStock").value(7))
+                .andExpect(jsonPath("$.activeReservedQuantity").value(3))
+                .andExpect(jsonPath("$.pendingReturnQuantity").value(0))
+                .andExpect(jsonPath("$.expectedRedisAvailableStock").value(7))
+                .andExpect(jsonPath("$.difference").value(0))
+                .andExpect(jsonPath("$.diagnosis").value("MATCH"))
+                .andExpect(jsonPath("$.paymentFindings[0].payId").value(payId.intValue()))
+                .andExpect(jsonPath("$.paymentFindings[0].finding").value("ACTIVE_RESERVATION"));
+
+        putStock(fixture.productAId(), "6");
+        inventoryDiagnostic()
+                .andExpect(jsonPath("$.difference").value(-1))
+                .andExpect(jsonPath("$.diagnosis").value("MISMATCH"));
+        assertDbStocks(10, 5);
+        assertRedisStocks("6", "5");
+    }
+
+    @Test
+    void inventoryDiagnosticExplainsPendingReturnsAndLegacyCancellations() throws Exception {
+        Long payId = createReservedPayment().getPayId();
+        paymentFacade.confirmPayment(fixture.buyerId(), payId);
+        reserveThreeMoreUnits();
+        failFirstRefund(payId);
+
+        inventoryDiagnostic()
+                .andExpect(jsonPath("$.dbStock").value(10))
+                .andExpect(jsonPath("$.redisAvailableStock").value(5))
+                .andExpect(jsonPath("$.activeReservedQuantity").value(3))
+                .andExpect(jsonPath("$.pendingReturnQuantity").value(2))
+                .andExpect(jsonPath("$.expectedRedisAvailableStock").value(5))
+                .andExpect(jsonPath("$.diagnosis").value("RECOVERY_PENDING"))
+                .andExpect(jsonPath("$.paymentFindings[0].payId").value(payId.intValue()))
+                .andExpect(jsonPath("$.paymentFindings[0].finding").value("RETURN_PENDING"));
+
+        redisTemplate.opsForHash().delete(reservationKey(payId), "refund_pending");
+        inventoryDiagnostic()
+                .andExpect(jsonPath("$.diagnosis").value("REVIEW_REQUIRED"))
+                .andExpect(jsonPath("$.expectedRedisAvailableStock").doesNotExist())
+                .andExpect(jsonPath("$.paymentFindings[0].finding").value("LEGACY_CANCELLATION"));
+        assertRedisStocks("5", "2");
+    }
+
+    @Test
+    void inventoryDiagnosticDoesNotDeductCompletedPaymentsAwaitingRedisConfirmation() throws Exception {
+        Long payId = confirmWithRedisFailure();
+        inventoryDiagnostic()
+                .andExpect(jsonPath("$.dbStock").value(8))
+                .andExpect(jsonPath("$.redisAvailableStock").value(8))
+                .andExpect(jsonPath("$.expectedRedisAvailableStock").value(8))
+                .andExpect(jsonPath("$.diagnosis").value("RECOVERY_PENDING"))
+                .andExpect(jsonPath("$.paymentFindings[0].payId").value(payId.intValue()))
+                .andExpect(jsonPath("$.paymentFindings[0].finding").value("CONFIRMATION_PENDING"));
+        assertReservation(payId, "CONFIRMING");
+    }
+
+    @Test
+    void inventoryDiagnosticDistinguishesMissingRedisStockFromZeroAndRequiresAdmin() throws Exception {
+        redisTemplate.delete(stockKey(fixture.productAId()));
+        inventoryDiagnostic()
+                .andExpect(jsonPath("$.redisAvailableStock").doesNotExist())
+                .andExpect(jsonPath("$.redisStockState").value("MISSING"))
+                .andExpect(jsonPath("$.diagnosis").value("REDIS_KEY_MISSING"));
+        putStock(fixture.productAId(), "0");
+        inventoryDiagnostic()
+                .andExpect(jsonPath("$.redisAvailableStock").value(0))
+                .andExpect(jsonPath("$.redisStockState").value("PRESENT"));
+        putStock(fixture.productAId(), "invalid");
+        inventoryDiagnostic()
+                .andExpect(jsonPath("$.redisStockState").value("INVALID"))
+                .andExpect(jsonPath("$.diagnosis").value("REVIEW_REQUIRED"));
+
+        mvc.perform(get("/api/admin/products/{id}/inventory-diagnostic", fixture.productAId())
+                        .with(user("seller").roles("SELLER")))
+                .andExpect(status().isForbidden());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions inventoryDiagnostic() throws Exception {
+        return mvc.perform(get("/api/admin/products/{id}/inventory-diagnostic", fixture.productAId())
+                        .with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk());
+    }
+
     private void refundViaApi(Long payId) throws Exception {
         var buyer = memberRepository.findById(fixture.buyerId()).orElseThrow();
         mvc.perform(patch("/api/payments/{payId}/cancel", payId).with(user(new CustomUserDetails(buyer))))

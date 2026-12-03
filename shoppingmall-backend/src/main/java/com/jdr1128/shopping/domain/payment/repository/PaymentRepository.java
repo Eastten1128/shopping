@@ -24,6 +24,20 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     java.util.List<Long> findOtherPaymentsForStock(@Param("productId") Long productId,
             @Param("currentPayId") Long currentPayId, @Param("status") PaymentStatus status);
 
+    interface ProductPaymentStock {
+        Long getPayId();
+        PaymentStatus getStatus();
+        Long getQuantity();
+    }
+
+    @Query("""
+            select p.payId as payId, p.payStatus as status, sum(item.amount) as quantity
+            from Payment p, OrderProduct item
+            where item.order = p.order and item.product.productId = :productId
+            group by p.payId, p.payStatus order by p.payId
+            """)
+    List<ProductPaymentStock> findProductPaymentStock(@Param("productId") Long productId);
+
     interface ExpirationCandidate {
         Long getPayId();
         Long getMemberId();

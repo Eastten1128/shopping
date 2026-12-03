@@ -699,3 +699,7 @@ GET /api/seller/products?includeStopped=true
 완료된 결제 취소는 DB 실재고와 결제·주문 상태를 먼저 커밋합니다. Redis에서는 해당 결제의 수량만 가용 재고에 더하고 예약 상태를 `REFUNDED`로 변경합니다. 같은 취소를 다시 호출해도 재고를 두 번 반환하지 않습니다. DB 커밋 뒤 Redis 반영이 실패하면 같은 취소 요청이나 정리 작업(기본 1분 주기)이 반환을 재시도합니다. 정리 작업은 DB에서 `CANCELLED`인 결제 중 Redis에 반환 대기 표시가 있는 건을 처리합니다.
 
 결제 확정 후 Redis 반영이 실패하면, 정리 작업이 DB에서 `COMPLETE`이고 Redis에서 `CONFIRMING`인 건을 찾아 `CONFIRMED`로 변경합니다. 정리 작업은 취소와 같은 결제 행 잠금을 사용하며, 재고 수량은 확정 트랜잭션에서 한 번만 차감합니다.
+
+### 관리자 재고 진단
+
+관리자는 `GET /api/admin/products/{productId}/inventory-diagnostic`에서 MySQL 실재고, Redis 가용 재고, 진행 중인 예약 수량, 반환 대기 수량 및 관련 결제 ID를 조회할 수 있습니다. `difference`는 실제 Redis 가용 재고에서 예상 가용 재고를 뺀 값입니다. Redis 재고 키가 없으면 `MISSING`이며 가용 재고가 0이면 `PRESENT`입니다. 반환 표시가 없는 과거 취소나 불완전한 예약 정보는 대사 대상으로 표시합니다. 요청 중 재고나 예약 상태를 변경하지 않으며, 두 저장소 조회 사이에 결제가 진행될 수 있으므로 설명되지 않는 차이는 재조회해 확인합니다.
