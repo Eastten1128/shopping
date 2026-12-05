@@ -91,7 +91,7 @@ class StockReservationServiceTest {
                         throw new IllegalStateException("출발 신호 대기 시간 초과");
                     }
 
-                    return reservationService.release(paymentId);
+                    return reservationService.releaseAfterCreationRollback(paymentId);
                 });
 
                 futures.add(future);
@@ -296,7 +296,7 @@ class StockReservationServiceTest {
                 .isEqualTo(expectedB);
     }
 
-    // Release() 테스트
+    // 결제 생성 롤백 시 예약 해제 테스트
 
     @Test
     @DisplayName("예약 해제 시 모든 재고를 반환하고 RELEASED로 변경한다")
@@ -305,7 +305,7 @@ class StockReservationServiceTest {
         givenActiveReservation();
 
         // when
-        boolean released = reservationService.release(paymentId);
+        boolean released = reservationService.releaseAfterCreationRollback(paymentId);
 
         // then
         assertThat(released).isTrue();
@@ -325,8 +325,8 @@ class StockReservationServiceTest {
         givenActiveReservation();
 
         // when
-        boolean first = reservationService.release(paymentId);
-        boolean second = reservationService.release(paymentId);
+        boolean first = reservationService.releaseAfterCreationRollback(paymentId);
+        boolean second = reservationService.releaseAfterCreationRollback(paymentId);
 
         // then
         assertThat(first).isTrue();
@@ -344,7 +344,7 @@ class StockReservationServiceTest {
 
         // when / then
         assertThatThrownBy(() ->
-                reservationService.release(paymentId))
+                reservationService.releaseAfterCreationRollback(paymentId))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("예약 상품 내역이 없습니다.");
 
@@ -364,7 +364,7 @@ class StockReservationServiceTest {
 
             // when / then
             assertThatThrownBy(() ->
-                    reservationService.release(paymentId))
+                    reservationService.releaseAfterCreationRollback(paymentId))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessage("해제할 수 없는 예약 상태입니다.");
 
@@ -382,7 +382,7 @@ class StockReservationServiceTest {
 
         // when / then
         assertThatThrownBy(() ->
-                reservationService.release(paymentId))
+                reservationService.releaseAfterCreationRollback(paymentId))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("재고 초기화가 필요합니다.");
 
@@ -406,7 +406,7 @@ class StockReservationServiceTest {
 
         // when / then
         assertThatThrownBy(() ->
-                reservationService.release(paymentId))
+                reservationService.releaseAfterCreationRollback(paymentId))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("잘못된 재고 또는 예약 데이터입니다.");
 
@@ -521,7 +521,7 @@ class StockReservationServiceTest {
         reservationService.beginConfirm(paymentId, canonicalItems());
 
         // when / then
-        assertThatThrownBy(() -> reservationService.release(paymentId))
+        assertThatThrownBy(() -> reservationService.releaseAfterCreationRollback(paymentId))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("해제할 수 없는 예약 상태입니다.");
 

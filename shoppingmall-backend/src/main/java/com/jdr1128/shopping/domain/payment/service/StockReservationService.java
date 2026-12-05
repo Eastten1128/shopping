@@ -184,7 +184,7 @@ public class StockReservationService {
         return "1".equals(redisTemplate.opsForHash().get("reservation:" + payId, "refund_pending"));
     }
 
-    public boolean release(Long paymentId){
+    public boolean releaseAfterCreationRollback(Long paymentId) {
         return release(paymentId, "ROLLBACK");
     }
 

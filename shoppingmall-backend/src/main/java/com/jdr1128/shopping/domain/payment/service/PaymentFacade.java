@@ -158,7 +158,7 @@ public class PaymentFacade {
     }
     private void releaseAfterRollback(Long paymentId){
         try {
-            stockReservationService.release(paymentId);
+            stockReservationService.releaseAfterCreationRollback(paymentId);
         } catch (Exception e) {
             // 정리 실패가 원래 결제 생성 오류를 덮어쓰지 않도록 기록
             log.error(
