@@ -12,21 +12,33 @@ import java.util.Optional;
 
 public interface ProductRepository extends JpaRepository<Product,Long> {
 
+    //판매중인 상품 수정 (비관적 락)
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
-            select p from Product p
+            select p
+            from Product p
             where p.productId = :productId
             and p.isDeleted = false
             """)
     Optional<Product> findActiveProductForUpdate(@Param("productId") Long productId);
 
-
+    //수정할 상품 락 찾기 - product_id and memberId
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from Product p where p.productId = :id and p.seller.memberId = :seller")
+    @Query("""
+            select p
+            from Product p
+            where p.productId = :id
+            and p.seller.memberId = :seller
+            """)
     Optional<Product> findSellerProductForUpdate(@Param("id") Long id, @Param("seller") Long seller);
 
+    //수정상품 찾기 - product_id
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from Product p where p.productId = :productId")
+    @Query("""
+            select p
+            from Product p
+            where p.productId = :productId
+            """)
     Optional<Product> findProductForUpdate(@Param("productId") Long productId);
 
     //삭제되지 않은 모든 상품 검색

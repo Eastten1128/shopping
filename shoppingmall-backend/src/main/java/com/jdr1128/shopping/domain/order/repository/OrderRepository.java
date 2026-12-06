@@ -14,7 +14,10 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
-            select o from Order o where o.orderId = :orderId and o.member.memberId = :memberId
+            select o
+            from Order o
+            where o.orderId = :orderId
+            and o.member.memberId = :memberId
             """)
     Optional<Order> findMyOrderForUpdate(@Param("orderId") Long orderId,
             @Param("memberId") Long memberId);

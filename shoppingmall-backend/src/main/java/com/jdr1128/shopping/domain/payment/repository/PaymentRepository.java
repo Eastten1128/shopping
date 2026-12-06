@@ -16,12 +16,17 @@ import java.util.Optional;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
+
     @Query("""
-            select distinct p.payId from Payment p, OrderProduct item
-            where item.order = p.order and item.product.productId = :productId
-              and (:currentPayId is null or p.payId <> :currentPayId) and p.payStatus = :status
+            select distinct p.payId
+            from Payment p, OrderProduct item
+            where item.order = p.order
+            and item.product.productId = :productId
+            and (:currentPayId is null or p.payId <> :currentPayId)
+            and p.payStatus = :status
             """)
-    java.util.List<Long> findOtherPaymentsForStock(@Param("productId") Long productId,
+    /*특정 상품이 포함된 주문에서, 지정한 상태의 결제 ID 조회*/
+    List<Long> findOtherPaymentsForStock(@Param("productId") Long productId,
             @Param("currentPayId") Long currentPayId, @Param("status") PaymentStatus status);
 
     interface ProductPaymentStock {

@@ -105,6 +105,7 @@ public class Product extends BaseEntity {
             this.productStatus = ProductStatus.SOLD_OUT;
         }
     }
+
     //상품 재고 증가
     public void increaseStock(int quantity) {
         this.stock = Math.addExact(this.stock, quantity);

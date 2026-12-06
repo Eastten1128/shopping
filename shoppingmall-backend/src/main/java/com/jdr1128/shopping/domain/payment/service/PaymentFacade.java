@@ -113,12 +113,14 @@ public class PaymentFacade {
         }
     }
 
+    //DB, Redis 결제 cancelled
     public PaymentResponse cancelPayment(Long memberId, Long payId) {
         PaymentResponse cancelled = paymentService.cancelPayment(memberId, payId);
         stockReservationService.releaseCancelledPayment(payId);
         return cancelled;
     }
 
+    //주문 취소
     public void cancelOrder(Long memberId, Long orderId) {
         paymentService.cancelOrderOrFindPayment(memberId, orderId).ifPresent(payId -> {
             // 주문 잠금을 해제한 뒤 확정과 같은 결제 행 잠금을 획득한다.

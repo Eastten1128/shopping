@@ -26,8 +26,6 @@ public class StockReservationService {
     public StockReservationService(StringRedisTemplate redisTemplate) {
         this.redisTemplate = redisTemplate;
     }
-
-
     // Lua 스크립트 연결
     /*
     private static final DefaultRedisScript<Long> RESERVE_SCRIPT =
@@ -63,31 +61,34 @@ public class StockReservationService {
         BEGIN_CONFIRM_SCRIPT.setResultType(Long.class);
         COMPLETE_CONFIRM_SCRIPT.setResultType(Long.class);
     }
+    //opsForValue: String 자료형에 대한 작업을 수행할 수 있는 객체 반환
+    //get/set: 값 조회/저장. increment/decrement: 숫자 1 증가/ 숫자 1 감소
 
-    //get 재고
+    /*get 재고*/
     public String getAvailableStock(Long productId){
-        //opsForValue: String 자료형에 대한 작업을 수행할 수 있는 객체 반환
-        //get/set: 값 조회/저장. increment/decrement: 숫자 1 증가/ 숫자 1 감소
+
         return redisTemplate.opsForValue()
                 .get("inventory:available:" + productId);
     }
 
+    /*Redis 키 삭제*/
     public void invalidateAvailableStock(Long productId) {
         redisTemplate.delete("inventory:available:" + productId);
     }
 
+    /*상품의 Redis 가용 재고 키가 없을 때, 전달 받은 수량으로 키 생성*/
     void initializeIfAbsent(Long productId, int stock) {
         redisTemplate.opsForValue().setIfAbsent("inventory:available:" + productId, Integer.toString(stock));
     }
-
+    /*결제의 Redis 예약 재고가 처리되지 않았는지 확인*/
     public boolean hasUnreleasedReservation(Long payId) {
         Object status = redisTemplate.opsForHash().get("reservation:" + payId, "status");
         return "ACTIVE".equals(status) || "CONFIRMING".equals(status);
     }
 
-    // redis 결제 예약
+    /*redis 결제 예약 (Redis ACTIVE 상태기록)*/
     public boolean reserve(Long paymentId, List<ReservationItem> items){
-         //결제Id가 없는 경우, 상품Id가 없는 경우, 상품 재고가 없는 경우
+        //결제Id가 없는 경우, 상품Id가 없는 경우, 상품 재고가 없는 경우
         if (paymentId == null || paymentId <= 0
                 || items == null || items.isEmpty()
         ){
@@ -145,7 +146,7 @@ public class StockReservationService {
                 //toArray()로 전달하여 각 값이 별도의 인자로 전달되게 수정
         );
 
-        if( result == null){
+        if (result == null) {
             throw new IllegalStateException("예약 처리 결과가 없습니다.");
         }
 
@@ -163,13 +164,9 @@ public class StockReservationService {
         };
     }
 
-    //결제 released
-    public boolean hasPendingCancellation(Long payId) {
-        Object status = redisTemplate.opsForHash().get("reservation:" + payId, "status");
-        return ("CONFIRMED".equals(status) || "CONFIRMING".equals(status))
-                && hasCancellationIntent(payId);
-    }
 
+
+    /*Redis 결제 Cancel*/
     void prepareCancellation(Long payId) {
         String key = "reservation:" + payId;
         Object status = redisTemplate.opsForHash().get(key, "status");
@@ -180,27 +177,41 @@ public class StockReservationService {
         redisTemplate.opsForHash().put(key, "refund_pending", "1");
     }
 
+    /*완료된 결제를 취소한 뒤 Redis 재고를 돌려줘야 하는지 검증*/
+    public boolean hasPendingCancellation(Long payId) {
+        Object status = redisTemplate.opsForHash().get("reservation:" + payId, "status");
+        return ("CONFIRMED".equals(status) || "CONFIRMING".equals(status))
+                && hasCancellationIntent(payId);
+    }
+
+
+    /*완료된 결제의 취소(refund_pending)을 확인 */
     private boolean hasCancellationIntent(Long payId) {
         return "1".equals(redisTemplate.opsForHash().get("reservation:" + payId, "refund_pending"));
     }
 
+    /*결제 생성이 롤백됐을 때 Redis(release, ROLLBACK)*/
     public boolean releaseAfterCreationRollback(Long paymentId) {
         return release(paymentId, "ROLLBACK");
     }
 
+    /*결제 생성이 실패됐을 때 Redis(release, FAILED */
     boolean releaseFailedPayment(Long paymentId) {
         return release(paymentId, "FAILED");
     }
 
+    /*완료된 결제 취소 시 Redis(release, CANCELLED) */
     void releaseCancelledPayment(Long paymentId) {
         if (hasCancellationIntent(paymentId)) release(paymentId, "CANCELLED");
     }
 
+    /*Redis 결제 예약을 해제하고, 예약했던 수량을 Redis 가용 재고에 돌려줌*/
     private boolean release(Long paymentId, String reason) {
+        //Payment 검증
          if (paymentId == null || paymentId <=0){
              throw new IllegalArgumentException("잘못된 결제 ID");
          }
-
+         //Key
          String reservationKey = "reservation:" + paymentId;
 
          // Lua에 전달할 재고 키를 준비하기 위한 조회
@@ -218,6 +229,7 @@ public class StockReservationService {
         keys.add(reservationKey);
         List<String> args = new ArrayList<>();
         args.add(itemsText);
+        //결제 실패 원인
         args.add(reason);
 
         // itemsText 상품별로 분리
@@ -245,6 +257,7 @@ public class StockReservationService {
             }
         }
 
+        //Lua Script - Released 실행
         Long result = redisTemplate.execute(
                 RELEASE_SCRIPT,
                 keys,
@@ -270,7 +283,7 @@ public class StockReservationService {
     }
 
 
-    //ACTIVE -> CONFIRMING
+    /*ACTIVE -> CONFIRMING*/
     public void beginConfirm(Long paymentId, String canonicalItems) {
         executeConfirmScript(
                 BEGIN_CONFIRM_SCRIPT,
@@ -279,11 +292,7 @@ public class StockReservationService {
         );
     }
 
-    boolean isConfirming(Long payId) {
-        return "CONFIRMING".equals(redisTemplate.opsForHash().get("reservation:" + payId, "status"));
-    }
-
-    //CONFIRMING -> CONFIRMED
+    /*CONFIRMING -> CONFIRMED*/
     public void completeConfirm(Long paymentId, String canonicalItems) {
         executeConfirmScript(
                 COMPLETE_CONFIRM_SCRIPT,
@@ -292,26 +301,36 @@ public class StockReservationService {
         );
     }
 
-    //
+    /*CONFIRMING인지 검사 */
+    boolean isConfirming(Long payId) {
+        return "CONFIRMING".equals(redisTemplate.opsForHash().get("reservation:" + payId, "status"));
+    }
+
+    /*Lua 실행*/
+    //실행 Lua Script, 제어할 결제, 제어할 상품들
     private void executeConfirmScript(
             DefaultRedisScript<Long> script,
             Long paymentId,
             String canonicalItems
     ) {
+        //Payment가 존재하지 않는 경우 Exception
          if (paymentId == null || paymentId <= 0
                 || canonicalItems == null || canonicalItems.isBlank()){
              throw new IllegalArgumentException("잘못된 확정 요청");
          }
 
+         //Lua Script 실행
          Long result = redisTemplate.execute(
-                 script,
-                 List.of("reservation:" + paymentId),
-                 canonicalItems
+                 script,    //실행 할 코드
+                 List.of("reservation:" + paymentId), //KEY
+                 canonicalItems //VALUE
          );
-        if (result == null || (result != 0L && result != 1L)) {
-            throw new IllegalStateException(
-                    "예약 확정 처리 실패: result=" + result
-            );
-        }
+
+         //result 실패 시 예약 확정 처리 실패
+         if (result == null || (result != 0L && result != 1L)) {
+             throw new IllegalStateException(
+                     "예약 확정 처리 실패: result=" + result
+             );
+         }
     }
 }

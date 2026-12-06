@@ -4,14 +4,6 @@ import com.jdr1128.shopping.domain.product.entity.ProductStatus;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
-/**
- * 수정Request
- * 카테고리Id (categoryId)
- * 상품명 (ProductName)
- * 가격 (price) 0 이상
- * 재고 (stock) 0 이상
- *
- */
 public class ProductUpdateRequest {
 
     @NotNull(message = "카테고리 ID는 필수입니다.")

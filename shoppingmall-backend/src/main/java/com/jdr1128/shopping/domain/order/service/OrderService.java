@@ -51,7 +51,8 @@ public class OrderService {
 
 
 
-    //장바구니 기반 주문 생성
+    /* 장바구니 기반 주문 생성 */
+    //Order와 OrderProduct 생성
     @Transactional
     public OrderResponse createOrder(
             Long memberId,
@@ -59,17 +60,16 @@ public class OrderService {
     ){
         //사용자 검사
         Member member = memberRepository.findById(memberId)
-                //.orElseThrow(()->new IllegalArgumentException("회원을 찾을 수 없습니다."));
                 .orElseThrow(MemberNotFoundException::new);
 
         //사용자의 장바구니 검사
         Cart cart = cartRepository.findByMember_MemberId(memberId)
                 .orElseThrow(EmptyCartException::new);
 
-        //장바구니의 모슨 상품들 -> cartItems
+        //장바구니의 상품들 -> cartItems
         List<CartItem> cartItems = cartItemRepository.findByCart_CartId(cart.getCartId());
 
-        //장바구니가 내용물이 없으면
+        //장바구니 존재 검사
         if(cartItems.isEmpty()){
             throw new EmptyCartException();
         }
@@ -98,10 +98,8 @@ public class OrderService {
         List<OrderProduct> orderProducts = cartItems.stream()
                 .map(cartItem -> {
                     Product product = cartItem.getProduct();
-
                     //동시성 문제 해결을 위해 함수 임시주석처리
                     //product.decreaseStock(cartItem.getQuantity());
-
                     return new OrderProduct(
                             savedOrder,
                             product,
@@ -113,6 +111,7 @@ public class OrderService {
                 .toList();
         orderProductRepository.saveAll(orderProducts);
 
+        //주문 생성 후 장바구니 지우기
         cartItemRepository.deleteByCart_CartId(cart.getCartId());
 
         return OrderResponse.of(savedOrder, orderProducts);
@@ -146,17 +145,15 @@ public class OrderService {
         return OrderResponse.of(order, orderProducts);
     }
 
-    //주문상품 목록 조회
-
-
     /*------*/
+    //주문상품 목록 조회
     public void validatePriceAndStock(List<CartItem> cartItems){
         //장바구니 내 상품들에 대해서
         for (CartItem cartItem : cartItems) {
-            //cartItem에 담김 Product 정보 확인
+            //Product 정보 조회
             Product product = cartItem.getProduct();
 
-            // 둘의 값이 다르면, exception
+            // 둘의 가격이 다르면, exception
             if(cartItem.getCartPrice() != product.getPrice()){
                 throw new PriceChangedException();
             }
@@ -173,6 +170,7 @@ public class OrderService {
         }
     }
 
+    //총 결제값 계산
     private int calculateTotalOrderPrice(List<CartItem> cartItems){
         return cartItems.stream()
                 .mapToInt(cartItem -> cartItem.getCartPrice() * cartItem.getQuantity())
