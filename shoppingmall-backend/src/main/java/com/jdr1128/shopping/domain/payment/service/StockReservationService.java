@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
+/*Redis 가용 재고 예약 및 반환 - Lua Script*/
 @Service
 public class StockReservationService {
 

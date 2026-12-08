@@ -11,6 +11,7 @@ import com.jdr1128.shopping.domain.member.entity.Role;
 import com.jdr1128.shopping.domain.member.repository.MemberRepository;
 import com.jdr1128.shopping.global.security.JwtTokenProvider;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -45,6 +46,7 @@ class RefreshTokenServiceTest {
     @Autowired private EntityManager entityManager;
 
     @Test
+    @DisplayName("로그인 시 기존 리프레시 토큰을 교체하고 해시만 저장한다")
     void loginReplacesOldRowsAndStoresOnlyHash() {
         Member member = saveMember("login");
         Member other = saveMember("other");
@@ -67,6 +69,7 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    @DisplayName("토큰 갱신 시 이전 토큰을 삭제하고 재사용을 거절한다")
     void rotationDeletesPreviousTokenAndRejectsReplay() {
         Member member = saveMember("rotate");
         String oldToken = service.issueRefreshToken(member);
@@ -87,6 +90,7 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    @DisplayName("로그아웃 시 토큰을 삭제하고 반복 요청도 처리한다")
     void logoutPhysicallyDeletesTokenAndIsIdempotent() {
         String token = service.issueRefreshToken(saveMember("logout"));
         service.logout(token);
@@ -103,6 +107,7 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    @DisplayName("저장된 리프레시 토큰이 만료됐으면 거절한다")
     void rejectsExpiredStoredToken() {
         String token = service.issueRefreshToken(saveMember("expired"));
         RefreshToken stored = tokens.findAll().get(0);
@@ -114,6 +119,7 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    @DisplayName("이전 방식으로 폐기 표시된 리프레시 토큰을 거절한다")
     void rejectsLegacyRevokedToken() {
         String token = service.issueRefreshToken(saveMember("revoked"));
         ReflectionTestUtils.setField(tokens.findAll().get(0), "revoked", true);
@@ -124,6 +130,7 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    @DisplayName("토큰이 없거나 유형이 다르면 거절한다")
     void rejectsMissingOrWrongTypeToken() {
         Member member = saveMember("invalid");
         String access = jwt.createAccessToken(member.getMemberId(), member.getLoginId(), member.getRole());
@@ -136,6 +143,7 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    @DisplayName("로그인 없이도 정리 작업이 만료·폐기 토큰을 삭제한다")
     void cleanupRemovesExpiredAndLegacyRevokedRowsWithoutLogin() {
         Member member = saveMember("cleanup");
         tokens.save(new RefreshToken(member, "a".repeat(64), LocalDateTime.now().minusDays(1)));

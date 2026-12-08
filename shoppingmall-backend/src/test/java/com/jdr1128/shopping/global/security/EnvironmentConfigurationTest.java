@@ -1,5 +1,6 @@
 package com.jdr1128.shopping.global.security;
 
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -15,6 +16,7 @@ class EnvironmentConfigurationTest {
     @TempDir Path directory;
 
     @Test
+    @DisplayName("추가 라이브러리 없이 .env 설정을 읽는다")
     void importsDotEnvWithoutAdditionalLibrary() throws Exception {
         Path env = directory.resolve(".env");
         Files.writeString(env, "DB_URL=jdbc:h2:mem:env-probe\nDB_USERNAME=sa\nDB_PASSWORD=fixture-password\n"
@@ -29,7 +31,8 @@ class EnvironmentConfigurationTest {
     }
 
     @Test
-    void testProfileRunsWithoutAnyLocalEnvFile() throws Exception {
+    @DisplayName("로컬 .env 파일 없이 테스트 프로필을 실행한다")
+     void testProfileRunsWithoutAnyLocalEnvFile() throws Exception {
         writeConfig("optional:" + directory.resolve("absent.env").toUri() + "[.properties]");
         Files.copy(Path.of("src/main/resources/application-test.properties"), directory.resolve("application-test.properties"));
         new ApplicationContextRunner().withInitializer(new ConfigDataApplicationContextInitializer())

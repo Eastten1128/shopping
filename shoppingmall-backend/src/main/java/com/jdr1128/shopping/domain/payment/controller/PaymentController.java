@@ -12,6 +12,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
+import java.util.Map;
 
 @RestController
 @RequestMapping
@@ -28,25 +29,7 @@ public class PaymentController {
         this.paymentFacade = paymentFacade;
     }
 
-    //주문으로 Pay 생성 및 Ready
-    /*
-    @PostMapping("/api/orders/{orderId}/payments")
-    public ResponseEntity<PaymentResponse> payOrder(
-            @AuthenticationPrincipal CustomUserDetails userDetails,
-            @PathVariable Long orderId,
-            @Valid @RequestBody PaymentRequest request
-            ){
-        PaymentResponse response = paymentService.createPayment(
-                userDetails.getMemberId(),
-                orderId,
-                request
-        );
-
-        return ResponseEntity
-                .created(URI.create("/api/payments/" + response.getPayId()))
-                .body(response);
-    }
-*/
+    /*주문으로 Pay 생성 및 Ready*/
      @PostMapping("/api/orders/{orderId}/payments")
      public ResponseEntity<PaymentResponse> payOrder(
      @AuthenticationPrincipal CustomUserDetails userDetails,
@@ -63,7 +46,8 @@ public class PaymentController {
      .created(URI.create("/api/payments/" + response.getPayId()))
      .body(response);
      }
-    //Payment Ready
+
+    /*Payment Ready -> Confirm*/
     @PostMapping("/api/payments/{payId}/confirm")
     public ResponseEntity<PaymentResponse> confirmPayment(
             @AuthenticationPrincipal CustomUserDetails userDetails,
@@ -78,7 +62,7 @@ public class PaymentController {
                 .created(URI.create("/api/payments/confirm/" + response.getPayId())).build();
     }
 
-    //Payment 결제 Failed
+    /*Payment Confirming -> FAILED */
     @PostMapping("/api/payments/{payId}/fail")
     public ResponseEntity<PaymentResponse> failPayment(
             @AuthenticationPrincipal CustomUserDetails userDetails,
@@ -93,14 +77,15 @@ public class PaymentController {
                 .created(URI.create("/api/payments/fail" + response.getPayId())).build();
     }
 
-    //결제 조회
+    /*전체 결제 조회*/
     @GetMapping("/api/orders/{orderId}/payment")
-    public java.util.Map<String, Long> getOrderPayment(
+    public Map<String, Long> getOrderPayment(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long orderId) {
-        return java.util.Map.of("payId", paymentService.getMyPaymentId(userDetails.getMemberId(), orderId));
+        return Map.of("payId", paymentService.getMyPaymentId(userDetails.getMemberId(), orderId));
     }
 
+    /*특정 payment 조회*/
     @GetMapping("/api/payments/{payId}")
     public ResponseEntity<PaymentResponse> getPayment(
             @AuthenticationPrincipal CustomUserDetails userDetails,
@@ -114,7 +99,7 @@ public class PaymentController {
         return ResponseEntity.ok(response);
     }
 
-    //결제 취소
+    /*결제 취소*/
     @PatchMapping("/api/payments/{payId}/cancel")
     public ResponseEntity<PaymentResponse> cancelPayment(
             @AuthenticationPrincipal CustomUserDetails userDetails,

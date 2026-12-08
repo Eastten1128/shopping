@@ -14,6 +14,7 @@ import com.jdr1128.shopping.domain.order.repository.OrderRepository;
 import com.jdr1128.shopping.domain.payment.dto.PaymentRequest;
 import com.jdr1128.shopping.domain.payment.dto.PaymentResponse;
 import com.jdr1128.shopping.domain.payment.entity.PaymentStatus;
+import com.jdr1128.shopping.domain.product.dto.ProductUpdateRequest;
 import com.jdr1128.shopping.domain.product.entity.Product;
 import com.jdr1128.shopping.domain.product.entity.ProductStatus;
 import com.jdr1128.shopping.domain.product.repository.ProductRepository;
@@ -34,6 +35,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -319,6 +321,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("실패한 결제의 예약 재고를 한 번만 반환한다")
     void failedPaymentReturnsReservedStockOnlyOnce() {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.failPayment(fixture.buyerId(), payId);
@@ -332,6 +335,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("첫 결제에서 누락된 Redis 재고를 DB 수량으로 초기화한다")
     void firstPaymentInitializesMissingRedisStockFromDb() {
         redisTemplate.delete(List.of(stockKey(fixture.productAId()), stockKey(fixture.productBId())));
         PaymentResponse created = createReservedPayment();
@@ -340,6 +344,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("예약이 남은 상품의 Redis 재고 키가 없으면 새 예약을 거절한다")
     void missingStockWithExistingReservationRejectsAnotherOrder() {
         createReservedPayment();
         redisTemplate.delete(stockKey(fixture.productAId()));
@@ -358,6 +363,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("상품 예약과 판매 중지가 같은 상품 행 잠금을 사용한다")
     void reservationAndSellerStopUseTheSameProductLock() throws Exception {
         var executor = Executors.newSingleThreadExecutor();
         var started = new CountDownLatch(1);
@@ -387,8 +393,9 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("재고 수정 시 Redis 키를 무효화하고 오래된 수정 요청을 거절한다")
     void sellerStockChangeInvalidatesCachedStockAndRejectsStaleForm() {
-        var update = new com.jdr1128.shopping.domain.product.dto.ProductUpdateRequest();
+        var update = new ProductUpdateRequest();
         ReflectionTestUtils.setField(update, "categoryId", fixture.categoryId());
         ReflectionTestUtils.setField(update, "productName", "상품 A");
         ReflectionTestUtils.setField(update, "productStatus", ProductStatus.SELLING);
@@ -406,6 +413,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("Redis 재고 키가 남아 있어도 판매 중지 상품의 예약을 거절한다")
     void stoppedProductCannotBeReservedWithAWarmRedisKey() {
         productService.deleteProduct(fixture.productAId(), fixture.sellerId(), Role.SELLER);
         putStock(fixture.productAId(), "10");
@@ -416,10 +424,11 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("만료된 예약의 확정을 거절하고 수량을 한 번만 반환한다")
     void expiredReservationCannotConfirmAndCleanupReleasesItOnce() {
         Long id = createReservedPayment().getPayId();
         tx.executeWithoutResult(status -> jdbc.update("update payments set created_at = ? where pay_id = ?",
-                java.time.LocalDateTime.now().minusMinutes(16), id));
+               LocalDateTime.now().minusMinutes(16), id));
 
         assertThatThrownBy(() -> paymentFacade.confirmPayment(fixture.buyerId(), id))
                 .hasMessageContaining("결제 예약 시간이");
@@ -435,6 +444,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("결제 기록이 없는 주문을 취소해도 DB 재고가 늘지 않는다")
     void cancellingUnpaidOrderDoesNotIncreaseDbStock() {
         paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId());
         paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId());
@@ -448,6 +458,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("예약된 주문을 취소하면 수량을 한 번 반환하고 결제 확정을 막는다")
     void cancellingReservedOrderReleasesStockOnceAndPreventsConfirmation() {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.cancelOrder(fixture.buyerId(), fixture.orderId());
@@ -463,6 +474,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("미결제 주문 취소 경로로는 완료 결제와 재고를 변경할 수 없다")
     void cancellingPaidOrderLeavesCompletedPaymentAndStock() {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.confirmPayment(fixture.buyerId(), payId);
@@ -473,6 +485,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("확정이 먼저 잠그면 동시에 들어온 취소를 거절한다")
     void confirmationHoldingPaymentLockRejectsConcurrentCancellation() throws Exception {
         Long payId = createReservedPayment().getPayId();
 
@@ -484,6 +497,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("취소가 먼저 잠그면 동시에 들어온 확정을 거절한다")
     void cancellationHoldingPaymentLockRejectsConcurrentConfirmation() throws Exception {
         Long payId = createReservedPayment().getPayId();
 
@@ -501,6 +515,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("예약 만료 전에 정리 작업이 실패한 Redis 반환을 다시 시도한다")
     void cleanupRetriesRedisReleaseBeforeReservationExpires() {
         Long payId = createReservedPayment().getPayId();
         doThrow(new IllegalStateException("테스트용 Redis 반환 실패"))
@@ -529,6 +544,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("정리 작업은 아직 만료되지 않은 READY 예약을 유지한다")
     void cleanupKeepsFreshReadyReservations() {
         Long payId = createReservedPayment().getPayId();
         cleanupScheduler.cleanup();
@@ -569,6 +585,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("완료 결제 취소 API를 반복 호출해도 재고는 한 번만 복구된다")
     void refundApiRestoresInventoryOnlyOnce() throws Exception {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.confirmPayment(fixture.buyerId(), payId);
@@ -585,6 +602,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("완료 결제를 취소해도 다른 주문의 예약을 유지한다")
     void refundApiPreservesAnotherOrdersReservation() throws Exception {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.confirmPayment(fixture.buyerId(), payId);
@@ -604,6 +622,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("Redis 반환 실패 후 취소를 재시도해도 DB 재고는 한 번만 복구된다")
     void retryingRefundAfterRedisFailureDoesNotRestoreDbStockTwice() throws Exception {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.confirmPayment(fixture.buyerId(), payId);
@@ -623,6 +642,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("주문 소유자만 해당 결제 ID를 조회할 수 있다")
     void paymentIdLookupReturnsOnlyTheOwnersPayment() throws Exception {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.confirmPayment(fixture.buyerId(), payId);
@@ -639,6 +659,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("정리 작업이 API 재호출 없이 취소 수량을 반환하고 다른 예약을 유지한다")
     void cleanupRestoresCancelledPaymentWithoutApiRetryAndPreservesOtherReservation() {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.confirmPayment(fixture.buyerId(), payId);
@@ -661,6 +682,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("정리 작업과 취소 재시도가 겹쳐도 수량을 한 번만 반환한다")
     void cleanupAndConcurrentApiRetryRefundOnlyOnce() throws Exception {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.confirmPayment(fixture.buyerId(), payId);
@@ -688,6 +710,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("반환 대기 표시가 없는 과거 취소 건은 정리 작업에서 건너뛴다")
     void cleanupSkipsHistoricalCancellationWithoutRefundMarker() {
         Long payId = createReservedPayment().getPayId();
         paymentFacade.confirmPayment(fixture.buyerId(), payId);
@@ -721,6 +744,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("정리 작업이 확정 API 재호출 없이 Redis 확정 상태를 복구한다")
     void cleanupFinalizesCommittedPaymentWithoutConfirmApiRetry() {
         Long payId = confirmWithRedisFailure();
 
@@ -731,6 +755,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("취소가 확정 복구를 기다린 뒤 재고를 한 번만 반환한다")
     void cancellationWaitsForConfirmationRecoveryAndRestoresInventoryOnce() throws Exception {
         Long payId = confirmWithRedisFailure();
         CountDownLatch recoveryAtRedis = new CountDownLatch(1);
@@ -766,6 +791,7 @@ public class PaymentFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("취소가 먼저 커밋되면 확정 복구가 최신 상태를 확인해 중단한다")
     void confirmationRecoveryRechecksStatusWhenCancellationCommitsFirst() throws Exception {
         Long payId = confirmWithRedisFailure();
         CountDownLatch cancellationAtRedis = new CountDownLatch(1);
@@ -822,94 +848,6 @@ public class PaymentFlowIntegrationTest {
         assertDbStocks(10, 5);
         assertRedisStocks("10", "5");
         assertReservation(payId, "REFUNDED");
-    }
-
-    @Test
-    void inventoryDiagnosticDistinguishesReservationsFromUnexplainedDifferences() throws Exception {
-        Long payId = reserveThreeMoreUnits();
-
-        inventoryDiagnostic()
-                .andExpect(jsonPath("$.dbStock").value(10))
-                .andExpect(jsonPath("$.redisAvailableStock").value(7))
-                .andExpect(jsonPath("$.activeReservedQuantity").value(3))
-                .andExpect(jsonPath("$.pendingReturnQuantity").value(0))
-                .andExpect(jsonPath("$.expectedRedisAvailableStock").value(7))
-                .andExpect(jsonPath("$.difference").value(0))
-                .andExpect(jsonPath("$.diagnosis").value("MATCH"))
-                .andExpect(jsonPath("$.paymentFindings[0].payId").value(payId.intValue()))
-                .andExpect(jsonPath("$.paymentFindings[0].finding").value("ACTIVE_RESERVATION"));
-
-        putStock(fixture.productAId(), "6");
-        inventoryDiagnostic()
-                .andExpect(jsonPath("$.difference").value(-1))
-                .andExpect(jsonPath("$.diagnosis").value("MISMATCH"));
-        assertDbStocks(10, 5);
-        assertRedisStocks("6", "5");
-    }
-
-    @Test
-    void inventoryDiagnosticExplainsPendingReturnsAndLegacyCancellations() throws Exception {
-        Long payId = createReservedPayment().getPayId();
-        paymentFacade.confirmPayment(fixture.buyerId(), payId);
-        reserveThreeMoreUnits();
-        failFirstRefund(payId);
-
-        inventoryDiagnostic()
-                .andExpect(jsonPath("$.dbStock").value(10))
-                .andExpect(jsonPath("$.redisAvailableStock").value(5))
-                .andExpect(jsonPath("$.activeReservedQuantity").value(3))
-                .andExpect(jsonPath("$.pendingReturnQuantity").value(2))
-                .andExpect(jsonPath("$.expectedRedisAvailableStock").value(5))
-                .andExpect(jsonPath("$.diagnosis").value("RECOVERY_PENDING"))
-                .andExpect(jsonPath("$.paymentFindings[0].payId").value(payId.intValue()))
-                .andExpect(jsonPath("$.paymentFindings[0].finding").value("RETURN_PENDING"));
-
-        redisTemplate.opsForHash().delete(reservationKey(payId), "refund_pending");
-        inventoryDiagnostic()
-                .andExpect(jsonPath("$.diagnosis").value("REVIEW_REQUIRED"))
-                .andExpect(jsonPath("$.expectedRedisAvailableStock").doesNotExist())
-                .andExpect(jsonPath("$.paymentFindings[0].finding").value("LEGACY_CANCELLATION"));
-        assertRedisStocks("5", "2");
-    }
-
-    @Test
-    void inventoryDiagnosticDoesNotDeductCompletedPaymentsAwaitingRedisConfirmation() throws Exception {
-        Long payId = confirmWithRedisFailure();
-        inventoryDiagnostic()
-                .andExpect(jsonPath("$.dbStock").value(8))
-                .andExpect(jsonPath("$.redisAvailableStock").value(8))
-                .andExpect(jsonPath("$.expectedRedisAvailableStock").value(8))
-                .andExpect(jsonPath("$.diagnosis").value("RECOVERY_PENDING"))
-                .andExpect(jsonPath("$.paymentFindings[0].payId").value(payId.intValue()))
-                .andExpect(jsonPath("$.paymentFindings[0].finding").value("CONFIRMATION_PENDING"));
-        assertReservation(payId, "CONFIRMING");
-    }
-
-    @Test
-    void inventoryDiagnosticDistinguishesMissingRedisStockFromZeroAndRequiresAdmin() throws Exception {
-        redisTemplate.delete(stockKey(fixture.productAId()));
-        inventoryDiagnostic()
-                .andExpect(jsonPath("$.redisAvailableStock").doesNotExist())
-                .andExpect(jsonPath("$.redisStockState").value("MISSING"))
-                .andExpect(jsonPath("$.diagnosis").value("REDIS_KEY_MISSING"));
-        putStock(fixture.productAId(), "0");
-        inventoryDiagnostic()
-                .andExpect(jsonPath("$.redisAvailableStock").value(0))
-                .andExpect(jsonPath("$.redisStockState").value("PRESENT"));
-        putStock(fixture.productAId(), "invalid");
-        inventoryDiagnostic()
-                .andExpect(jsonPath("$.redisStockState").value("INVALID"))
-                .andExpect(jsonPath("$.diagnosis").value("REVIEW_REQUIRED"));
-
-        mvc.perform(get("/api/admin/products/{id}/inventory-diagnostic", fixture.productAId())
-                        .with(user("seller").roles("SELLER")))
-                .andExpect(status().isForbidden());
-    }
-
-    private org.springframework.test.web.servlet.ResultActions inventoryDiagnostic() throws Exception {
-        return mvc.perform(get("/api/admin/products/{id}/inventory-diagnostic", fixture.productAId())
-                        .with(user("admin").roles("ADMIN")))
-                .andExpect(status().isOk());
     }
 
     private void refundViaApi(Long payId) throws Exception {

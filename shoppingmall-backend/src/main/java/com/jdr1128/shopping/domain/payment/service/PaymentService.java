@@ -268,7 +268,9 @@ public class PaymentService {
         Order order = orderRepository.findMyOrderForUpdate(orderId, memberId)
                 .orElseThrow(OrderNotFoundException::new);
         var payment = paymentRepository.findByOrder_OrderIdAndOrder_Member_MemberId(orderId, memberId);
-        if (payment.isPresent()) return payment.map(Payment::getPayId);
+        if (payment.isPresent()) {
+            return payment.map(Payment::getPayId);
+        }
         if (!order.isCanceled()) {
             if (order.getOrderStatus() != OrderStatus.ORDERED) throw new AlreadyPaidException();
             order.cancel();
@@ -276,18 +278,22 @@ public class PaymentService {
         return Optional.empty();
     }
 
-    /**/
+    /*재고는 예약됐지만 아직 확정되지 않은 결제를 취소*/
     @Transactional
     public void cancelReservedPayment(Long memberId, Long payId) {
         Payment payment = paymentRepository.findMyPaymentForUpdate(memberId, payId)
                 .orElseThrow(PaymentNotFoundException::new);
+        //payment의 Status와 Order의 Status가 이미 취소됐으면 탈출
         if (payment.isFailed() && payment.getOrder().isCanceled()) return;
+        // Ready 상태가 아닌 결제면 Exception
         if (!payment.isReady()) throw new PaymentCancelException();
+
+        //취소 전환
         payment.fail();
         payment.getOrder().cancel();
     }
 
-    //paymentId 조회
+    /*GET paymentId*/
     public Long getMyPaymentId(Long memberId, Long orderId) {
         return paymentRepository.findByOrder_OrderIdAndOrder_Member_MemberId(orderId, memberId)
                 .map(Payment::getPayId)

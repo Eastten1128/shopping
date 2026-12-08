@@ -10,6 +10,7 @@ import com.jdr1128.shopping.domain.product.entity.Product;
 import com.jdr1128.shopping.domain.product.entity.ProductStatus;
 import com.jdr1128.shopping.domain.product.repository.ProductRepository;
 import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,6 +41,7 @@ class ApiContractIntegrationTest {
     @Autowired PasswordEncoder passwords;
 
     @Test
+    @DisplayName("상품 등록·수정과 판매자 조회가 API 계약을 따른다")
     void productWriteRequestAndSellerProductMatchRealApi() throws Exception {
         Member seller = member("seller", Role.SELLER);
         Category category = categories.save(new Category("키보드"));
@@ -68,6 +70,7 @@ class ApiContractIntegrationTest {
     }
 
     @Test
+    @DisplayName("공개 상품 API가 카테고리 조건으로 목록을 필터링한다")
     void categoryFilterIsAppliedByPublicProductsApi() throws Exception {
         Member seller = member("filter", Role.SELLER);
         Category first = categories.save(new Category("첫 분류"));
@@ -80,6 +83,7 @@ class ApiContractIntegrationTest {
     }
 
     @Test
+    @DisplayName("관리자 로그인·토큰 갱신·로그아웃을 쿠키와 JWT로 처리한다")
     void adminLoginRefreshAndLogoutWorkWithActualCookiesAndJwt() throws Exception {
         MvcResult login = login(member("admin", Role.ADMIN).getLoginId());
         mvc.perform(get("/api/admin/categories").header("Authorization", "Bearer " + access(login))).andExpect(status().isOk());

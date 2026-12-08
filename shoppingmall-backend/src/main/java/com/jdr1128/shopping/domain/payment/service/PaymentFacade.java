@@ -9,6 +9,7 @@ import com.jdr1128.shopping.domain.payment.dto.ReservationItem;
 import com.jdr1128.shopping.domain.payment.repository.PaymentRepository;
 import com.jdr1128.shopping.domain.payment.entity.PaymentStatus;
 import com.jdr1128.shopping.domain.product.entity.Product;
+import com.jdr1128.shopping.domain.product.entity.ProductStatus;
 import com.jdr1128.shopping.domain.product.expection.ProductNotFoundException;
 import com.jdr1128.shopping.domain.product.repository.ProductRepository;
 import com.jdr1128.shopping.global.exception.BusinessException;
@@ -23,7 +24,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.util.List;
 
-//결제 생성과 재고 예약의 실행 순서 조율
+/*DB 결제 생성과 Redis 재고 예약의 실행 순서 조율*/
 @Service
 public class PaymentFacade {
 
@@ -51,7 +52,7 @@ public class PaymentFacade {
         this.stockReservationService = stockReservationService;
     }
 
-    //
+    /*결제 생성 및 Redis 재고 예약*/
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PaymentResponse createPayment(
             Long memberId,
@@ -76,6 +77,7 @@ public class PaymentFacade {
         Long paymentId = response.getPayId();
         items.stream().map(ReservationItem::productId).distinct().sorted()
                 .forEach(productId -> lockProductForReservation(productId, paymentId));
+
         // Redis 호출 전에 DB 롧백 시 정리할 작업 등록
         registerRollbackCleanup(paymentId);
 
@@ -84,12 +86,16 @@ public class PaymentFacade {
         return response;
     }
 
+    /**/
     private void lockProductForReservation(Long productId, Long payId) {
         Product product = productRepository.findActiveProductForUpdate(productId)
                 .orElseThrow(ProductNotFoundException::new);
-        if (product.getProductStatus() != com.jdr1128.shopping.domain.product.entity.ProductStatus.SELLING) {
+        //미판매상품 Exception
+        if (product.getProductStatus() != ProductStatus.SELLING) {
             throw new OutOfStockException();
         }
+        
+        //이미 생성된 Redis 키면 return
         if (stockReservationService.getAvailableStock(productId) != null) return;
 
         // 예약이 남은 상품은 DB 실재고로 덮으면 이미 예약된 수량까지 판매하게 된다.
@@ -100,6 +106,7 @@ public class PaymentFacade {
                         .stream().anyMatch(stockReservationService::hasPendingCancellation)) {
             throw new BusinessException(ErrorCode.STOCK_RECONCILIATION_REQUIRED);
         }
+        //Redis 키 생성
         stockReservationService.initializeIfAbsent(productId, product.getStock());
     }
 
@@ -113,14 +120,14 @@ public class PaymentFacade {
         }
     }
 
-    //DB, Redis 결제 cancelled
+    /*DB, Redis 결제 cancelled*/
     public PaymentResponse cancelPayment(Long memberId, Long payId) {
         PaymentResponse cancelled = paymentService.cancelPayment(memberId, payId);
         stockReservationService.releaseCancelledPayment(payId);
         return cancelled;
     }
 
-    //주문 취소
+    /*DB, Redis Order cancelled*/
     public void cancelOrder(Long memberId, Long orderId) {
         paymentService.cancelOrderOrFindPayment(memberId, orderId).ifPresent(payId -> {
             // 주문 잠금을 해제한 뒤 확정과 같은 결제 행 잠금을 획득한다.
@@ -131,6 +138,7 @@ public class PaymentFacade {
         });
     }
 
+    /* */
     public PaymentResponse failPayment(Long memberId, Long payId) {
         PaymentResponse failed = paymentService.failPayment(memberId, payId);
         // FAILED 커밋을 확인한 뒤에만 확정 중이던 예약까지 반환한다.
@@ -138,7 +146,7 @@ public class PaymentFacade {
         return failed;
     }
 
-    //DB 롤백 시 정리 작업
+    /*DB 롤백 시 정리 작업*/
     private void registerRollbackCleanup(Long paymentId){
         TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {

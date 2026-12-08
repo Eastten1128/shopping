@@ -12,6 +12,7 @@ import com.jdr1128.shopping.domain.product.entity.ProductStatus;
 import com.jdr1128.shopping.domain.product.expection.ProductAccessDeniedException;
 import com.jdr1128.shopping.domain.product.expection.ProductNotFoundException;
 import com.jdr1128.shopping.domain.product.repository.ProductRepository;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -35,6 +36,7 @@ class SellerProductServiceTest {
     @InjectMocks ProductService service;
 
     @Test
+    @DisplayName("판매자 권한이 없으면 판매자 상품 조회와 수정을 거절한다")
     void nonSellersCannotReadSellerPages() {
         for (Role role : List.of(Role.USER, Role.ADMIN)) {
             assertThatThrownBy(() -> service.getSellerProducts(1L, role, true))
@@ -48,6 +50,7 @@ class SellerProductServiceTest {
     }
 
     @Test
+    @DisplayName("기본 목록에서 본인의 판매 중지되지 않은 상품만 조회한다")
     void defaultListQueriesOnlyOwnersActiveProducts() {
         Product product = product();
         when(products.findBySeller_MemberIdAndIsDeletedFalse(1L)).thenReturn(List.of(product));
@@ -57,6 +60,7 @@ class SellerProductServiceTest {
     }
 
     @Test
+    @DisplayName("판매 중지 포함 옵션으로 본인의 삭제 표시 상품을 조회한다")
     void checkedListIncludesOwnersDeletedProductsWithDeletionFlag() {
         Product stopped = product();
         stopped.delete();
@@ -68,6 +72,7 @@ class SellerProductServiceTest {
     }
 
     @Test
+    @DisplayName("다른 판매자의 상품을 조회하거나 수정할 수 없다")
     void otherSellersProductCannotBeReadOrEdited() {
         when(products.findByProductIdAndSeller_MemberId(10L, 2L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.getSellerProduct(10L, 2L, Role.SELLER))
@@ -78,6 +83,7 @@ class SellerProductServiceTest {
     }
 
     @Test
+    @DisplayName("판매자가 본인 상품의 필드를 수정할 수 있다")
     void editsOwnersProductFields() {
         Product product = product();
         when(products.findSellerProductForUpdate(10L, 1L)).thenReturn(Optional.of(product));
@@ -92,6 +98,7 @@ class SellerProductServiceTest {
     }
 
     @Test
+    @DisplayName("판매 중지 상품을 수정해도 판매 상태가 유지된다")
     void editingStoppedProductNeverResumesSale() {
         Product product = product();
         product.delete();
@@ -106,6 +113,7 @@ class SellerProductServiceTest {
     }
 
     @Test
+    @DisplayName("판매 중지 시 상품을 소프트 삭제하고 상태를 STOPPED로 바꾼다")
     void stopUsesExistingSoftDeleteAndStoppedStatus() {
         Product product = product();
         when(products.findActiveProductForUpdate(10L)).thenReturn(Optional.of(product));
@@ -117,6 +125,7 @@ class SellerProductServiceTest {
     }
 
     @Test
+    @DisplayName("다른 판매자의 상품을 판매 중지할 수 없다")
     void otherSellerCannotStopProduct() {
         Product product = product();
         when(products.findActiveProductForUpdate(10L)).thenReturn(Optional.of(product));

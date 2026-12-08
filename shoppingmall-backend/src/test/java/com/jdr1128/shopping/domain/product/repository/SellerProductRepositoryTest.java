@@ -8,6 +8,7 @@ import com.jdr1128.shopping.domain.member.repository.MemberRepository;
 import com.jdr1128.shopping.domain.product.entity.Product;
 import com.jdr1128.shopping.domain.product.entity.ProductStatus;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -30,6 +31,7 @@ class SellerProductRepositoryTest {
     @Autowired EntityManager entityManager;
 
     @Test
+    @DisplayName("본인 상품만 조회하고 옵션에 따라 판매 중지 상품을 포함한다")
     void ownerQueriesExcludeOtherSellersAndOptionallyIncludeDeletedRows() {
         Category category = categories.save(new Category("키보드"));
         Member first = member("first");
@@ -50,6 +52,7 @@ class SellerProductRepositoryTest {
     }
 
     @Test
+    @DisplayName("판매 중지 상품의 상태와 삭제 시각을 DB에 남긴다")
     void stoppedProductRemainsInDatabaseWithStoppedStatusAndDeletionDate() {
         Product product = save(categories.save(new Category("마우스")), member("seller"), "상품");
         product.delete();

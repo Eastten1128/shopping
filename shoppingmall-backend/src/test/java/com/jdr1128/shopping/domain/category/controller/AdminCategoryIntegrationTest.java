@@ -3,6 +3,7 @@ package com.jdr1128.shopping.domain.category.controller;
 import com.jdr1128.shopping.domain.category.entity.Category;
 import com.jdr1128.shopping.domain.category.repository.CategoryRepository;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,6 +38,7 @@ class AdminCategoryIntegrationTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
+    @DisplayName("관리자가 카테고리를 생성하고 이름을 바꾸고 소프트 삭제할 수 있다")
     void adminCreatesRenamesAndSoftDeletesCategory() throws Exception {
         mvc.perform(post("/api/categories").contentType(MediaType.APPLICATION_JSON).content("{\"categoryName\":\"키보드\"}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.deleted").value(false));
@@ -58,6 +60,7 @@ class AdminCategoryIntegrationTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
+    @DisplayName("삭제된 카테고리의 이름을 바꿔도 삭제 상태가 유지된다")
     void renamingDeletedCategoryDoesNotRestoreIt() throws Exception {
         Category category = categories.save(new Category("삭제된 이름"));
         category.delete();
@@ -72,6 +75,7 @@ class AdminCategoryIntegrationTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
+    @DisplayName("카테고리 생성과 이름 변경 시 중복 이름을 거절한다")
     void duplicatesRemainRejectedForCreateAndRename() throws Exception {
         categories.save(new Category("중복 이름"));
         Category second = categories.save(new Category("다른 이름"));
@@ -85,6 +89,7 @@ class AdminCategoryIntegrationTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
+    @DisplayName("빈 카테고리 이름을 거절한다")
     void blankNamesAreRejected() throws Exception {
         Category category = categories.save(new Category("정상 이름"));
         mvc.perform(post("/api/categories").contentType(MediaType.APPLICATION_JSON).content("{\"categoryName\":\"   \"}"))
@@ -95,6 +100,7 @@ class AdminCategoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("로그인하지 않은 사용자의 관리자 API 접근을 거절한다")
     void anonymousCannotUseAdminApi() throws Exception {
         mvc.perform(get("/api/admin/categories")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/categories").contentType(MediaType.APPLICATION_JSON).content("{\"categoryName\":\"이름\"}"))
@@ -102,6 +108,7 @@ class AdminCategoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("일반 회원과 판매자의 관리자 카테고리 조회·변경을 막는다")
     void userAndSellerCannotReadOrMutateAdminCategories() throws Exception {
         for (String role : new String[]{"USER", "SELLER"}) {
             mvc.perform(get("/api/admin/categories").with(user("visitor").roles(role))).andExpect(status().isForbidden());
