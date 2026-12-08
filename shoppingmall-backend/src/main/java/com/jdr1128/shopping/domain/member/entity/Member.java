@@ -3,6 +3,7 @@ package com.jdr1128.shopping.domain.member.entity;
 import com.jdr1128.shopping.global.common.BaseEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -40,11 +41,8 @@ public class Member extends BaseEntity {
 
     //lombok - @NoArgsConstructor 어노테이션 대체
     /*protected Member(){
-
     }
-
      */
-
     public Member(String loginId, String password, String email, Role role) {
         this.loginId = loginId;
         this.password = password;

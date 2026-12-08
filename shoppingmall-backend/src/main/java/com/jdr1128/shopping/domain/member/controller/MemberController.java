@@ -1,10 +1,6 @@
 package com.jdr1128.shopping.domain.member.controller;
 
-import com.jdr1128.shopping.domain.member.dto.LoginRequest;
-import com.jdr1128.shopping.domain.member.dto.LoginResponse;
-import com.jdr1128.shopping.domain.member.dto.LoginResult;
-import com.jdr1128.shopping.domain.member.dto.MemberResponse;
-import com.jdr1128.shopping.domain.member.dto.MemberSignupRequest;
+import com.jdr1128.shopping.domain.member.dto.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.AssertTrue;
@@ -33,6 +29,7 @@ public class MemberController {
         this.refreshTokenCookieProvider = refreshTokenCookieProvider;
     }
 
+    /*회원가입*/
     @PostMapping("/signup")
     public ResponseEntity<MemberResponse> signup(
             @Valid @RequestBody MemberSignupRequest request
@@ -44,7 +41,7 @@ public class MemberController {
                 .body(response);
     }
 
-    //로그인 - 토큰을 생성해야 하므로 POST
+    /*로그인 - 토큰을 생성해야 하므로 POST*/
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
             @Valid @RequestBody LoginRequest request
@@ -62,6 +59,7 @@ public class MemberController {
 
     }
 
+    /*refresh token 발급*/
     @PostMapping("/refresh")
     public ResponseEntity<LoginResponse> refresh(
             @CookieValue(name = "refreshToken", required = false) String refreshToken
@@ -79,21 +77,21 @@ public class MemberController {
                 .body(loginResult.getLoginResponse());
     }
 
-    public record PasswordVerification(@NotBlank String currentPassword) {}
-
-    public record PasswordChange(@NotBlank String currentPassword,
-                                 @NotBlank @Pattern(regexp = "(?=.*[A-Za-z])(?=.*[0-9])(?=.*[\\p{P}\\p{S}]).{8,}")
+    /*비밀번호 변경*/
+    public record PasswordChange(String currentPassword,
                                  String newPassword) {
         @AssertTrue(message = "새 비밀번호는 UTF-8 기준 72바이트 이하여야 합니다.")
+        /**/
         public boolean isPasswordLengthSupported() {
             return newPassword == null || newPassword.getBytes(StandardCharsets.UTF_8).length <= 72;
         }
     }
 
+    /*비밀번호 검증*/
     @PostMapping("/me/password/verify")
     public boolean verifyPassword(@AuthenticationPrincipal CustomUserDetails user,
-                                  @Valid @RequestBody PasswordVerification request) {
-        return memberService.matchesPassword(user.getMember(), request.currentPassword());
+                                  @Valid @RequestBody PasswordVerificationRequest request) {
+        return memberService.matchesPassword(user.getMember(), request.getCurrentPassword());
     }
 
     @PatchMapping("/me/password")
@@ -107,6 +105,7 @@ public class MemberController {
                 refreshTokenCookieProvider.createRefreshTokenCookie(token).toString()).build();
     }
 
+    /*본인 검증*/
     @GetMapping("/me")
     public ResponseEntity<MemberResponse> getMyInfo(
             @AuthenticationPrincipal CustomUserDetails userDetails
@@ -116,6 +115,7 @@ public class MemberController {
         return ResponseEntity.ok(response);
     }
 
+    /*로그아웃*/
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(
             @CookieValue(name = "refreshToken", required = false) String refreshToken

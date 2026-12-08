@@ -78,12 +78,9 @@ public class MemberRepositoryTest {
         );
 
         Member savedMember1 = memberRepository.save(member1);
-
         //when
         boolean exists = memberRepository.existsByEmail("user99@test.com");
-
         //then
-
         assertThat(exists).isTrue();
 
 
