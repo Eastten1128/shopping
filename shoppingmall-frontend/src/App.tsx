@@ -11,6 +11,8 @@ import AdminCategoryPage from './pages/AdminCategoryPage';
 
 import { useAuth } from './auth/useAuth';
 //import axiosInstance from './api/axiosInstance';
+import AccountPage from './pages/AccountPage';
+import PasswordPage from './pages/PasswordPage';
 import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
@@ -57,7 +59,7 @@ function App() {
         {" | "}
         {isAuthenticated ? <>
           <span>{user?.loginId}님</span>{" | "}
-          <Link to="/account">내 인증 정보</Link>{" | "}
+          <Link to="/account">내 정보</Link>{" | "}
           {user?.role === 'SELLER' && <><Link to="/seller/products">내 판매상품</Link>{" | "}<Link to="/seller/products/new">상품 등록</Link>{" | "}</>}
           {user?.role === 'ADMIN' && <><Link to="/admin/categories">관리자 페이지</Link>{" | "}</>}
           <button onClick={() => void handleLogout()} disabled={isLoggingOut}>로그아웃</button>
@@ -71,7 +73,8 @@ function App() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route element={<ProtectedRoute />}>
-          <Route path="/account" element={<HomePage />} />
+          <Route path="/account" element={<AccountPage />} />
+          <Route path="/account/password" element={<PasswordPage />} />
           <Route element={<SellerRoute />}>
             <Route path="/seller/products" element={<SellerProductListPage />} />
             <Route path="/seller/products/new" element={<SellerProductFormPage />} />

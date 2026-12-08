@@ -89,6 +89,20 @@ public class MemberService {
         return new LoginResult(loginResponse, refreshToken);
     }
 
+    @Transactional(readOnly = true)
+    public boolean matchesPassword(Member member, String currentPassword) {
+        return passwordEncoder.matches(currentPassword, member.getPassword());
+    }
+
+    public String changePassword(Member member, String currentPassword, String newPassword) {
+        if (!matchesPassword(member, currentPassword)) {
+            return null;
+        }
+        int updated = memberRepository.replacePassword(member.getMemberId(), member.getPassword(),
+                passwordEncoder.encode(newPassword));
+        return updated == 1 ? refreshTokenService.issueRefreshToken(member) : null;
+    }
+
     //AccessToken 재발급
     @Transactional
     public LoginResult refresh(String refreshToken){

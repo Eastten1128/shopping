@@ -5,7 +5,10 @@ import com.jdr1128.shopping.domain.member.dto.LoginResponse;
 import com.jdr1128.shopping.domain.member.dto.LoginResult;
 import com.jdr1128.shopping.domain.member.dto.MemberResponse;
 import com.jdr1128.shopping.domain.member.dto.MemberSignupRequest;
-import com.jdr1128.shopping.domain.member.entity.Member;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.AssertTrue;
+import java.nio.charset.StandardCharsets;
 import com.jdr1128.shopping.domain.member.service.MemberService;
 import com.jdr1128.shopping.global.security.CustomUserDetails;
 import com.jdr1128.shopping.global.security.RefreshTokenCookieProvider;
@@ -74,6 +77,34 @@ public class MemberController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.toString())
                 .body(loginResult.getLoginResponse());
+    }
+
+    public record PasswordVerification(@NotBlank String currentPassword) {}
+
+    public record PasswordChange(@NotBlank String currentPassword,
+                                 @NotBlank @Pattern(regexp = "(?=.*[A-Za-z])(?=.*[0-9])(?=.*[\\p{P}\\p{S}]).{8,}")
+                                 String newPassword) {
+        @AssertTrue(message = "새 비밀번호는 UTF-8 기준 72바이트 이하여야 합니다.")
+        public boolean isPasswordLengthSupported() {
+            return newPassword == null || newPassword.getBytes(StandardCharsets.UTF_8).length <= 72;
+        }
+    }
+
+    @PostMapping("/me/password/verify")
+    public boolean verifyPassword(@AuthenticationPrincipal CustomUserDetails user,
+                                  @Valid @RequestBody PasswordVerification request) {
+        return memberService.matchesPassword(user.getMember(), request.currentPassword());
+    }
+
+    @PatchMapping("/me/password")
+    public ResponseEntity<Void> changePassword(@AuthenticationPrincipal CustomUserDetails user,
+                                               @Valid @RequestBody PasswordChange request) {
+        String token = memberService.changePassword(user.getMember(), request.currentPassword(), request.newPassword());
+        if (token == null) {
+            return ResponseEntity.status(409).build();
+        }
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE,
+                refreshTokenCookieProvider.createRefreshTokenCookie(token).toString()).build();
     }
 
     @GetMapping("/me")
